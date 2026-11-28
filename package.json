@@ -1,0 +1,17 @@
+﻿{
+  "name": "dsh-novel-punctuation",
+  "version": "0.0.0",
+  "description": "DSH 小说插件·标点：中文标点规范化与排版检查，占位包，功能开发中（0.0.0）",
+  "type": "module",
+  "main": "index.js",
+  "exports": { ".": "./index.js" },
+  "files": ["index.js", "README.md", "LICENSE"],
+  "keywords": ["dsh", "deepseek-harness", "dsh-plugin", "novel", "novel-writing"],
+  "license": "MIT",
+  "author": "DrizzleGig",
+  "repository": { "type": "git", "url": "git+https://github.com/DrizzleGig/dsh-novel-punctuation.git" },
+  "homepage": "https://github.com/DrizzleGig/dsh-novel-punctuation",
+  "bugs": { "url": "https://github.com/DrizzleGig/dsh-novel-punctuation/issues" },
+  "publishConfig": { "registry": "https://registry.npmjs.org/", "access": "public" },
+  "engines": { "node": ">=20" }
+}
