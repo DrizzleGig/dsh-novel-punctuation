@@ -1,0 +1,6 @@
+- insert:
+    - id: dsh-novel-punctuation
+      name: dsh-novel-punctuation
+      config: {}
+    - id: dsh-novel-punctuation-remote
+      name: dsh-novel-punctuation/remote

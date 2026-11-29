@@ -1,11 +1,274 @@
-﻿// dsh-novel-punctuation 0.0.0 — 占位包
-//
-// 该版本只为在 npm 上先行建包（插件市场要求建包满 24 小时才能提交）。
-// 目前不导出任何工具、面板或数据读写；正式实现见对应方案文档。
-export const PACKAGE_NAME = "dsh-novel-punctuation";
-export const PACKAGE_VERSION = "0.0.0";
+/**
+ * dsh-novel-punctuation — Host half.
+ *
+ * Registers six model-facing tools. All persistence lives under
+ * `<workspace>/.dsh-novel-punctuation/`; this plugin never writes another
+ * novel plugin's directory and never writes prose files.
+ */
+import path from "node:path";
+import { access } from "node:fs/promises";
+import { PunctuationStore } from "./lib/store.mjs";
+import { PunctuationService } from "./lib/service.mjs";
+import { importSource as readSource } from "./lib/import/index.mjs";
+import { TOOL_INJECT } from "./lib/inject.mjs";
 
-export default function register() {
-  // TODO: DSH 插件注册（Host 工具 + 右栏面板）。占位版本不注册任何能力。
-  return { name: PACKAGE_NAME, version: PACKAGE_VERSION, placeholder: true };
+export const name = "novel-punctuation";
+export const inject = TOOL_INJECT;
+
+const output = {
+  schema: { type: "object", additionalProperties: true },
+  render: (_args, value) => [
+    { type: "text", text: typeof value === "string" ? value : JSON.stringify(value, null, 2) },
+  ],
+};
+
+const dirParam = {
+  type: "string",
+  description: "工作区根目录（绝对路径）。插件只在这个目录下的 .dsh-novel-punctuation/ 读写。",
+};
+
+let hostCtx = null;
+
+function fail(code, message, details) {
+  const error = new Error(message);
+  error.code = code;
+  error.details = details;
+  throw error;
 }
+
+async function requireDir(args, exec) {
+  const raw = args?.dir ?? exec?.cwd;
+  if (typeof raw !== "string" || !raw.trim()) fail("bad-dir", "dir 不能为空（传工作区绝对路径）");
+  const dir = path.resolve(raw);
+  try {
+    await access(dir);
+  } catch {
+    fail("dir-not-found", `dir 不存在：${dir}`);
+  }
+  return dir;
+}
+
+async function serviceFor(dir, exec) {
+  const store = new PunctuationStore(dir);
+  await store.init();
+  return new PunctuationService({
+    store,
+    ctx: hostCtx,
+    agent: exec?.agent ?? null,
+    sessionId: exec?.agent?.session?.id ?? exec?.sessionId ?? "",
+  });
+}
+
+function guarded(fn) {
+  return async (args, exec) => {
+    try {
+      return await fn(args ?? {}, exec);
+    } catch (error) {
+      return {
+        ok: false,
+        error: error?.code ?? "punctuation-failed",
+        message: error instanceof Error ? error.message : String(error),
+        ...(error?.details ? { details: error.details } : {}),
+      };
+    }
+  };
+}
+
+const tools = [
+  {
+    name: "punctuation_import",
+    description: "导入一本小说语料（TXT/MD/DOCX/EPUB 或粘贴文本），只保存统计与 ≤80 字证据，不保存整本原文。",
+    parameters: {
+      type: "object",
+      properties: {
+        dir: dirParam,
+        path: { type: "string", description: "工作区内的 TXT/MD/DOCX/EPUB 路径；与 text 二选一。" },
+        text: { type: "string", description: "直接粘贴的正文；与 path 二选一，适合短篇/片段。" },
+        title: { type: "string" },
+        format: { type: "string", enum: ["txt", "md", "docx", "epub", "paste"] },
+        workId: { type: "string", description: "把来源追加到已有作品；不传则新建作品。" },
+      },
+      required: ["dir"],
+      additionalProperties: false,
+    },
+    output,
+    execute: guarded(async (args, exec) => {
+      const dir = await requireDir(args, exec);
+      const service = await serviceFor(dir, exec);
+      return service.importSource({
+        path: args.path ? path.resolve(dir, String(args.path)) : undefined,
+        text: args.text,
+        title: args.title,
+        format: args.format,
+        workId: args.workId,
+      });
+    }),
+  },
+  {
+    name: "punctuation_profile",
+    description: "标点指纹：list/get/build/compare/delete。build 从已导入语料聚合统计；不返回原文。",
+    parameters: {
+      type: "object",
+      properties: {
+        dir: dirParam,
+        action: { type: "string", enum: ["list", "get", "build", "compare", "delete", "export", "import"], default: "list" },
+        profileId: { type: "string" },
+        sourceIds: { type: "array", items: { type: "string" } },
+        name: { type: "string" },
+        payload: { description: "export/import 的 JSON 文本或对象。", type: ["string", "object"] },
+        a: { type: "string", description: "compare 的左指纹" },
+        b: { type: "string", description: "compare 的右指纹" },
+      },
+      required: ["dir"],
+      additionalProperties: false,
+    },
+    output,
+    execute: guarded(async (args, exec) => {
+      const dir = await requireDir(args, exec);
+      const service = await serviceFor(dir, exec);
+      if (args.action === "build") {
+        return service.buildProfile({ sourceIds: args.sourceIds, name: args.name });
+      }
+      if (args.action === "get") {
+        const profile = await service.getProfile(args.profileId);
+        return profile ? { profile } : { profile: null };
+      }
+      if (args.action === "compare") {
+        return service.compareProfiles(String(args.a ?? ""), String(args.b ?? ""));
+      }
+      if (args.action === "export") {
+        return service.exportProfile(String(args.profileId ?? ""));
+      }
+      if (args.action === "import") {
+        return service.importProfile(args.payload);
+      }
+      if (args.action === "delete") {
+        return service.deleteProfile(String(args.profileId ?? ""));
+      }
+      return { profiles: await service.listProfiles() };
+    }),
+  },
+  {
+    name: "punctuation_brief",
+    description: "写前标点简报（≤600 字）：从目标指纹或地域/文体预设生成可执行的标点规则；不返回语料原文。",
+    parameters: {
+      type: "object",
+      properties: {
+        dir: dirParam,
+        profileId: { type: "string" },
+        maxChars: { type: "number" },
+      },
+      required: ["dir"],
+      additionalProperties: false,
+    },
+    output,
+    execute: guarded(async (args, exec) => {
+      const dir = await requireDir(args, exec);
+      const service = await serviceFor(dir, exec);
+      return service.brief({ profileId: args.profileId, maxChars: args.maxChars });
+    }),
+  },
+  {
+    name: "punctuation_check",
+    description: "标点体检：返回硬错误/文体偏离/作者偏离/参考包问题，每条带 span、证据与可修性；不写正文。",
+    parameters: {
+      type: "object",
+      properties: {
+        dir: dirParam,
+        text: { type: "string" },
+        path: { type: "string", description: "工作区内的 TXT/MD/DOCX/EPUB 路径；与 text 二选一。" },
+        profileId: { type: "string" },
+        mode: { type: "string", enum: ["conservative", "balanced", "strict"] },
+        kinds: { type: "array", items: { type: "string", enum: ["hard", "register", "author", "pattern"] } },
+        batch: { type: "boolean", description: "true=按章节批量体检，返回每章摘要。" },
+        limit: { type: "number" },
+      },
+      required: ["dir"],
+      additionalProperties: false,
+    },
+    output,
+    execute: guarded(async (args, exec) => {
+      const dir = await requireDir(args, exec);
+      const service = await serviceFor(dir, exec);
+      let text = args.text;
+      if (!text && args.path) {
+        const imported = await readSource({ path: path.resolve(dir, String(args.path)) });
+        text = imported.text;
+      }
+      if (args.batch === true) {
+        return service.checkBatch({ text, profileId: args.profileId, mode: args.mode });
+      }
+      return service.check({
+        text,
+        profileId: args.profileId,
+        mode: args.mode,
+        kinds: args.kinds,
+        limit: args.limit,
+      });
+    }),
+  },
+  {
+    name: "punctuation_apply",
+    description: "应用体检里选中的标点建议：只改标点、不改字词，返回新文本与编辑日志；不写书稿文件。",
+    parameters: {
+      type: "object",
+      properties: {
+        dir: dirParam,
+        text: { type: "string" },
+        reportId: { type: "string" },
+        issueIds: { type: "array", items: { type: "string" } },
+        auto: { type: "boolean", description: "true=应用报告里全部可自动修的硬错误。" },
+      },
+      required: ["dir", "text", "reportId"],
+      additionalProperties: false,
+    },
+    output,
+    execute: guarded(async (args, exec) => {
+      const dir = await requireDir(args, exec);
+      const service = await serviceFor(dir, exec);
+      return service.apply({
+        text: args.text,
+        reportId: String(args.reportId),
+        issueIds: args.issueIds,
+        auto: args.auto === true,
+      });
+    }),
+  },
+  {
+    name: "punctuation_feedback",
+    description: "记录采纳/忽略/锁定/解锁。只有显式 lock 会改指纹覆盖；不根据采纳自动训练权重。",
+    parameters: {
+      type: "object",
+      properties: {
+        dir: dirParam,
+        action: { type: "string", enum: ["accept", "ignore", "lock", "unlock"] },
+        issueId: { type: "string" },
+        ruleId: { type: "string" },
+        profileId: { type: "string" },
+      },
+      required: ["dir", "action"],
+      additionalProperties: false,
+    },
+    output,
+    execute: guarded(async (args, exec) => {
+      const dir = await requireDir(args, exec);
+      const service = await serviceFor(dir, exec);
+      return service.feedback({
+        action: args.action,
+        issueId: args.issueId,
+        ruleId: args.ruleId,
+        profileId: args.profileId,
+      });
+    }),
+  },
+];
+
+export function apply(ctx) {
+  hostCtx = ctx;
+  for (const definition of tools) {
+    if (typeof ctx.tools?.register !== "function") continue;
+    ctx.effect(() => ctx.tools.register(definition));
+  }
+}
+
+export { tools };
