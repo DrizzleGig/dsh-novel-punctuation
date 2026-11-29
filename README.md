@@ -85,7 +85,7 @@ npm i dsh-novel-punctuation
 
 ## 共同作者
 
-0.2.0 共同作者：[@MiyueWinter](https://github.com/MiyueWinter) —— 文案、测试与反馈。
+0.2.0 起共同作者：[@MiyueWinter](https://github.com/MiyueWinter) —— 文案、测试与反馈。
 
 ## 喜欢它？
 

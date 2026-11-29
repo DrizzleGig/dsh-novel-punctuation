@@ -1,5 +1,14 @@
 # CHANGELOG
 
+## 0.2.1（2026-11-29）
+
+### 文档
+
+- README 增加 npm / license / GitHub stars 徽章。
+- 增加「共同作者」（MiyueWinter）、「喜欢它？」与「许可证」段落。
+- `package.json` 增加 `contributors`：MiyueWinter <mingyue_11129@qq.com>。
+- 仅文档与包元数据变更，无行为变更。
+
 ## 0.2.0（2026-11-29 发布）
 
 > 首个对外版本。0.1.0 是内部里程碑，未单独发布。
