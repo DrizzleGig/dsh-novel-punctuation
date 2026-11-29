@@ -6,7 +6,7 @@
 
 ### 新增
 
-- 标点指纹：32 维统计，分全局/对话/叙述；median/MAD/p10/p90；质量四级（insufficient/provisional/usable/strong）；≤80 字证据与总预算。
+- 标点指纹：30+ 维统计，分全局/对话/叙述；median/MAD/p10/p90；质量四级（insufficient/provisional/usable/strong）；≤80 字证据与总预算。
 - 语料导入：TXT/MD/DOCX/EPUB/粘贴；UTF-8/UTF-16/GB18030 识别；EPUB 按 spine、DOCX 按 `w:t` 提取；zip 路径穿越/压缩炸弹/DTD 防护；不写临时解压文件、不存全文。
 - 判定：硬错误（半角混入、省略号/破折号形态、重复句末标点、行首标点、引号混用等）、文体/地域预设（大陆/台湾/香港 × 出版/网文/轻小说）、作者偏离、可选“模型偏好参考包”。
 - 只动标点的修补：编辑原语、成对编辑组、保护区、UTF-16 代理对边界、`stripPunctuation` 不变式、逐条/整篇撤销、报告哈希/版本绑定。
