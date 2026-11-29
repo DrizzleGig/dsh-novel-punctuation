@@ -27,7 +27,7 @@
 
 ### 测试
 
-- `npm test`：39 个用例通过（core / analysis / rules / fix / import / store / service / contract）。
+- `npm test`：41 个用例通过（core / analysis / rules / fix / import / store / service / contract）。
 - 覆盖：嵌套引号、跨段对话弃权、提示语误判、emoji/代理对、Markdown 保护区、zip 安全、损坏 JSON、apply/undo 不变式、RPC 合约。
 
 ### 已知问题 / 待验证

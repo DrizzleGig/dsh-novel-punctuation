@@ -67,6 +67,12 @@ test("splitParagraphs and splitSentences keep offsets", () => {
   assert.equal(sentences[1].text, "他说：“走。”");
 });
 
+test("splitSentences does not split a decimal number", () => {
+  const sentences = splitSentences("价格是 3.14 元。下一句。");
+  assert.equal(sentences.length, 2);
+  assert.equal(sentences[0].text, "价格是 3.14 元。");
+});
+
 test("splitChapters finds Chinese chapter headings", () => {
   const text = "第一章 开始\n正文。\n第二章 继续\n正文二。\n第三章 结束\n正文三。";
   const chapters = splitChapters(text);

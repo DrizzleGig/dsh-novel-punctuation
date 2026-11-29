@@ -45,6 +45,14 @@ test("H10 reports line-start punctuation without auto fix", () => {
   assert.equal(h10[0].fixability, "manual");
 });
 
+test("H12 reports a space after a full-width mark without touching the invariant", () => {
+  const result = rules("他走了， 你说。");
+  const h12 = result.issues.filter((issue) => issue.ruleId === "H12");
+  assert.equal(h12.length, 1);
+  assert.equal(h12[0].fixability, "manual");
+  assert.equal(h12[0].edits.length, 0);
+});
+
 test("H18 converts ASCII quotes around Chinese", () => {
   const result = rules('他说："走吧。"');
   const h18 = result.issues.filter((issue) => issue.ruleId === "H18");

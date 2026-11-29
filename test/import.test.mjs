@@ -86,12 +86,16 @@ test("service imports, builds profile, briefs, checks and applies", async () => 
     const brief = await service.brief({});
     assert.ok(brief.text.includes("标点简报"));
     assert.ok(Array.from(brief.text).length <= 600);
+    const tiny = await service.brief({ maxChars: 120 });
+    assert.ok(Array.from(tiny.text).length <= 120);
+    assert.ok(tiny.text.includes("注意"));
 
     const exported = await service.exportProfile(built.profile.profileId);
     assert.equal(exported.profile.evidence.length, 0);
     const importedProfile = await service.importProfile(JSON.stringify(exported));
     assert.notEqual(importedProfile.profile.profileId, built.profile.profileId);
     assert.ok(importedProfile.profile.quoteStyle.includes("引号"));
+    await assert.rejects(() => service.importProfile("{}"), /不是有效/);
 
     const batch = await service.checkBatch({ text: "第一章 甲\n他走了, 你说。\n第二章 乙\n好。。\n" });
     assert.equal(batch.chapterCount, 2);

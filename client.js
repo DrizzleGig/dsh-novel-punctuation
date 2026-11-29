@@ -126,8 +126,12 @@ window.__ModuleLoader__.load({
     };
 
     function unwrap(value) {
-      if (value && value.ok === false) throw new Error(value.message || value.error || "调用失败");
-      return value;
+      if (value && value.ok === false) {
+        throw new Error(value.error?.message ?? value.message ?? value.error ?? "调用失败");
+      }
+      // Typert Remote wraps a successful call as { ok: true, value }.
+      if (value && value.ok === true && Object.prototype.hasOwnProperty.call(value, "value")) return value.value;
+      return value?.data ?? value;
     }
     function fmt(value) {
       return typeof value === "number" ? (Math.round(value * 100) / 100).toString() : String(value ?? "");

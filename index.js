@@ -106,7 +106,7 @@ const tools = [
   },
   {
     name: "punctuation_profile",
-    description: "标点指纹：list/get/build/compare/delete。build 从已导入语料聚合统计；不返回原文。",
+    description: "标点指纹：list/get/build/compare/delete/export/import。build 从已导入语料聚合统计；导出只含统计与规则，不含原文。",
     parameters: {
       type: "object",
       properties: {
@@ -170,7 +170,7 @@ const tools = [
   },
   {
     name: "punctuation_check",
-    description: "标点体检：返回硬错误/文体偏离/作者偏离/参考包问题，每条带 span、证据与可修性；不写正文。",
+    description: "标点体检：返回硬错误/文体偏离/作者偏离/参考包问题，每条带 span、证据与可修性；batch=true 按章节批量摘要；不写正文。",
     parameters: {
       type: "object",
       properties: {
