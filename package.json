@@ -1,6 +1,6 @@
 {
   "name": "dsh-novel-punctuation",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "DSH 小说插件·标点：从真实小说语料学习标点指纹，写前给 brief、写后只改标点不改字词；右栏五页。",
   "type": "module",
   "main": "index.js",

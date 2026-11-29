@@ -25,6 +25,22 @@ test("H06 normalizes ellipsis variants", () => {
   assert.ok(h06.every((issue) => issue.edits[0].after === "……"));
 });
 
+test("H06 consumes a long ellipsis run in one edit", () => {
+  const result = rules("等等………");
+  const h06 = result.issues.filter((issue) => issue.ruleId === "H06");
+  assert.equal(h06.length, 1);
+  assert.equal(h06[0].actual, "………");
+  assert.equal(h06[0].edits[0].after, "……");
+});
+
+test("H07 consumes a long dash run in one edit", () => {
+  const result = rules("他————说");
+  const h07 = result.issues.filter((issue) => issue.ruleId === "H07");
+  assert.equal(h07.length, 1);
+  assert.equal(h07[0].actual, "————");
+  assert.equal(h07[0].edits[0].after, "——");
+});
+
 test("H07 normalizes dash variants but leaves ranges alone", () => {
   const result = rules("他--说 和 2010—2012 年");
   const h07 = result.issues.filter((issue) => issue.ruleId === "H07");
@@ -67,6 +83,24 @@ test("R01 reports a non-region quote system when no profile matches", () => {
   const r01 = result.issues.filter((issue) => issue.ruleId === "R01");
   assert.equal(r01.length, 1);
   assert.equal(r01[0].actual, "corner");
+});
+
+test("R01 is not suppressed by an insufficient profile", () => {
+  const profile = {
+    quality: "insufficient",
+    name: "低质量",
+    overrides: { lockedRuleIds: [], mutedStyleRuleIds: [] },
+    features: { quoteStyle: { dist: { curly: 1 }, count: 1 } },
+  };
+  const result = rules("「你来了。」她说。\n「嗯。」他说。\n「走吧。」她说。", { profile });
+  assert.equal(result.issues.filter((issue) => issue.ruleId === "R01").length, 1);
+});
+
+test("custom rule toggles disable style rules but never hard errors", () => {
+  const text = "「你来了。」她说。\n「嗯。」他说。\n「走吧。」她说。他走了,";
+  const disabled = rules(text, { disabledRuleIds: ["R01", "H04"] });
+  assert.equal(disabled.issues.filter((issue) => issue.ruleId === "R01").length, 0);
+  assert.equal(disabled.issues.filter((issue) => issue.ruleId === "H04").length, 1);
 });
 
 test("R02 flags stacking beyond webnovel tolerance", () => {

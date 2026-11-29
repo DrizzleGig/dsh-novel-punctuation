@@ -7,6 +7,7 @@ import { eligibleCodePoints, splitChapters, splitParagraphs, splitSentences } fr
 test("stripPunctuation removes marks but keeps words", () => {
   assert.equal(stripPunctuation("他说：“走……！”"), "他说走");
   assert.equal(stripPunctuation("A, B. 中文，标点。"), "A B 中文标点");
+  assert.equal(stripPunctuation("a+b＋c"), "a+b＋c");
 });
 
 test("scanMarks reports UTF-16 spans", () => {

@@ -57,3 +57,11 @@ test("pair edits are applied atomically and stay reversible", () => {
   const undone = undoEdits({ text: applied.text, applied: applied.applied });
   assert.equal(undone, text);
 });
+
+test("overlapping hard rules are filtered before apply", () => {
+  const text = "他说……。。";
+  const result = runRules({ text, settings, profile: null });
+  const edits = result.issues.flatMap((issue) => issue.edits ?? []);
+  const applied = applyEdits({ text, edits });
+  assert.equal(applied.invariant.ok, true);
+});

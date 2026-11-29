@@ -9,7 +9,7 @@ import path from "node:path";
 import { access } from "node:fs/promises";
 import { PunctuationStore } from "./lib/store.mjs";
 import { PunctuationService } from "./lib/service.mjs";
-import { importSource as readSource } from "./lib/import/index.mjs";
+import { importSource as readSource, resolveInsideWorkspace } from "./lib/import/index.mjs";
 import { TOOL_INJECT } from "./lib/inject.mjs";
 
 export const name = "novel-punctuation";
@@ -96,7 +96,7 @@ const tools = [
       const dir = await requireDir(args, exec);
       const service = await serviceFor(dir, exec);
       return service.importSource({
-        path: args.path ? path.resolve(dir, String(args.path)) : undefined,
+        path: args.path ? resolveInsideWorkspace(dir, args.path) : undefined,
         text: args.text,
         title: args.title,
         format: args.format,
@@ -192,7 +192,7 @@ const tools = [
       const service = await serviceFor(dir, exec);
       let text = args.text;
       if (!text && args.path) {
-        const imported = await readSource({ path: path.resolve(dir, String(args.path)) });
+        const imported = await readSource({ path: resolveInsideWorkspace(dir, args.path) });
         text = imported.text;
       }
       if (args.batch === true) {

@@ -8,6 +8,7 @@ import { parseTxt, parseMd } from "../lib/import/text.mjs";
 import { parseDocx } from "../lib/import/docx.mjs";
 import { parseEpub } from "../lib/import/epub.mjs";
 import { safeUnzip, ImportError } from "../lib/import/limits.mjs";
+import { resolveInsideWorkspace } from "../lib/import/index.mjs";
 import { PunctuationStore } from "../lib/store.mjs";
 import { PunctuationService } from "../lib/service.mjs";
 
@@ -69,6 +70,13 @@ test("DTD in DOCX is rejected", () => {
   assert.throws(() => parseDocx(docx), /DTD/);
 });
 
+test("workspace path guard rejects escapes", () => {
+  const base = "D:\\Novel-gate\\tmp\\ws";
+  assert.throws(() => resolveInsideWorkspace(base, "..\\evil.txt"), /超出当前工作区/);
+  assert.throws(() => resolveInsideWorkspace(base, "D:\\Windows\\win.ini"), /超出当前工作区/);
+  assert.equal(resolveInsideWorkspace(base, "book.txt"), "D:\\Novel-gate\\tmp\\ws\\book.txt");
+});
+
 test("service imports, builds profile, briefs, checks and applies", async () => {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), "punct-"));
   try {
@@ -82,6 +90,9 @@ test("service imports, builds profile, briefs, checks and applies", async () => 
     const built = await service.buildProfile({ name: "测试指纹" });
     assert.ok(built.profile.profileId);
     assert.ok(["usable", "strong"].includes(built.quality));
+    const detail = await service.getProfile(built.profile.profileId);
+    assert.equal(detail.features.dashPerK.kind, "density");
+    assert.equal(detail.features.quoteStyle.kind, "dist");
 
     const brief = await service.brief({});
     assert.ok(brief.text.includes("标点简报"));
@@ -110,12 +121,41 @@ test("service imports, builds profile, briefs, checks and applies", async () => 
 
     const locked = await service.feedback({ action: "lock", ruleId: "A02", profileId: built.profile.profileId });
     assert.ok(locked.overrides.lockedRuleIds.includes("A02"));
+    await Promise.all([
+      service.feedback({ action: "lock", ruleId: "A03", profileId: built.profile.profileId }),
+      service.feedback({ action: "lock", ruleId: "A04", profileId: built.profile.profileId }),
+    ]);
+    const afterConcurrent = await service.getProfile(built.profile.profileId);
+    assert.ok(afterConcurrent.overrides.lockedRuleIds.includes("A03"));
+    assert.ok(afterConcurrent.overrides.lockedRuleIds.includes("A04"));
     const unlocked = await service.feedback({ action: "unlock", ruleId: "A02", profileId: built.profile.profileId });
     assert.ok(!unlocked.overrides.lockedRuleIds.includes("A02"));
+    const before = (await service.listProfiles()).length;
+    await assert.rejects(() => service.deleteProfile(""), /profileId|非法/);
+    assert.equal((await service.listProfiles()).length, before);
 
     const stored = await fs.readFile(path.join(dir, ".dsh-novel-punctuation", "works", imported.workId, "sources", `${imported.sourceId}.json`), "utf8");
     assert.ok(stored.length < SAMPLE.repeat(500).length);
     assert.ok(!stored.includes(SAMPLE.repeat(2)));
+  } finally {
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("apply rejects a report whose profile was deleted", async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "punct-stale-"));
+  try {
+    const store = new PunctuationStore(dir);
+    await store.init();
+    const service = new PunctuationService({ store });
+    await service.importSource({ text: SAMPLE.repeat(500), title: "stale" });
+    const built = await service.buildProfile({ name: "stale" });
+    const checked = await service.check({ text: "他走了, 你说。", profileId: built.profile.profileId });
+    await service.deleteProfile(built.profile.profileId);
+    await assert.rejects(
+      () => service.apply({ text: "他走了, 你说。", reportId: checked.reportId, auto: true }),
+      /指纹已删除/,
+    );
   } finally {
     await fs.rm(dir, { recursive: true, force: true });
   }
@@ -133,6 +173,8 @@ test("store survives corrupt JSON and isolates its directory", async () => {
     assert.ok(store.warnings.length >= 1);
     const outside = path.join(dir, "outside.txt");
     await fs.writeFile(outside, "keep", "utf8");
+    await assert.rejects(() => store.deleteWork(""), /非法/);
+    await assert.rejects(() => store.deleteSource("w1", ""), /非法/);
     await store.saveSettings({ region: "taiwan" });
     assert.equal((await store.getSettings()).region, "taiwan");
     assert.equal(await fs.readFile(outside, "utf8"), "keep");

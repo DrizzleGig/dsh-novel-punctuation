@@ -54,7 +54,7 @@ window.__ModuleLoader__.load({
       ],
     };
 
-    const VERSION = "0.1.0";
+    const VERSION = "0.2.0";
     const TABS = [
       ["corpus", "语料"],
       ["profile", "指纹"],
@@ -239,7 +239,7 @@ window.__ModuleLoader__.load({
       async function deleteWork(work) {
         if (!window.confirm(`删除《${work.title}》及其来源？指纹不会被删除。`)) return;
         const value = await run(() => call("deleteWork", { workId: work.workId }));
-        if (value) { setNotice("作品已删除。"); await refresh(); }
+        if (value) { setNotice("作品已删除。"); setSelectedWork(""); await refresh(); }
       }
 
       async function deleteProfile(profile) {
@@ -582,6 +582,18 @@ window.__ModuleLoader__.load({
       function renderSettings() {
         if (!draft) return h("div", { style: S.muted }, "加载中…");
         const update = (patch) => setDraft({ ...draft, ...patch });
+        const disabled = new Set(draft.disabledRuleIds ?? []);
+        const toggleRule = (ruleId) => {
+          const next = new Set(disabled);
+          if (next.has(ruleId)) next.delete(ruleId);
+          else next.add(ruleId);
+          update({ disabledRuleIds: [...next] });
+        };
+        const ruleToggles = [
+          ["R01", "引号体系"], ["R02", "叠用上限"], ["R03", "波浪号"], ["R04", "间隔号"],
+          ["A01", "指纹引号"], ["A02", "破折号密度"], ["A03", "对话分号"], ["A04", "指纹叠用"], ["A05", "提示语分布"],
+          ["P01", "破折号悬置"], ["P02", "分号串"], ["P03", "结论冒号"],
+        ];
         return h("div", null,
           h("div", { style: S.card },
             h("div", { style: { fontWeight: 600, marginBottom: 6 } }, "地域 × 文体"),
@@ -617,6 +629,16 @@ window.__ModuleLoader__.load({
             h("label", { style: { ...S.row, marginTop: 6 } },
               h("input", { type: "checkbox", checked: draft.autoApplySafeHardRules === true, onChange: (event) => update({ autoApplySafeHardRules: event.target.checked }) }),
               h("span", null, "允许自动应用无歧义硬错误（仍会先预览）"),
+            ),
+          ),
+          h("div", { style: { ...S.card, marginTop: 8 } },
+            h("div", { style: { fontWeight: 600, marginBottom: 4 } }, "规则开关（自定义）"),
+            h("div", { style: S.muted }, "只影响文体/作者/参考规则；硬错误不可关闭，避免把真错静音。"),
+            h("div", { style: { display: "grid", gridTemplateColumns: "1fr 1fr", gap: 4, marginTop: 6 } },
+              ruleToggles.map(([ruleId, label]) => h("label", { key: ruleId, style: { ...S.row, gap: 4, fontSize: 11 } },
+                h("input", { type: "checkbox", checked: !disabled.has(ruleId), onChange: () => toggleRule(ruleId) }),
+                h("span", null, `${ruleId} ${label}`),
+              )),
             ),
           ),
           h("div", { style: { ...S.card, marginTop: 8 } },

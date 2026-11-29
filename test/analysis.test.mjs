@@ -34,6 +34,11 @@ test("segments does not mistake 说道路 for a dialogue tag", () => {
   assert.equal(segments.tags.length, 0);
 });
 
+test("segments marks an unclosed ASCII quote as uncertain", () => {
+  const segments = analyzeSegments('他说"别走。\n');
+  assert.equal(segments.uncertain, true);
+});
+
 test("features computes densities, distributions and tag stats", () => {
   const result = computeFeatures(SAMPLE);
   assert.ok(result.eligibleCodePoints > 20);
@@ -51,7 +56,7 @@ test("aggregateFeatures produces median/MAD/percentiles and quality", () => {
   const aggregate = aggregateFeatures(chunks);
   assert.ok(aggregate.eligibleCodePoints > 40);
   const dash = aggregate.features.dashPerK;
-  assert.equal(dash.kind, undefined);
+  assert.equal(dash.kind, "density");
   assert.equal(dash.n, 2);
   assert.equal(typeof dash.median, "number");
   assert.equal(typeof dash.mad, "number");
