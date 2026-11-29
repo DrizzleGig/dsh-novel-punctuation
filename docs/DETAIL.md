@@ -19,8 +19,7 @@
   settings.json
   works/<workId>/meta.json
   works/<workId>/sources/<sourceId>.json  # 来源元数据 + 章节块特征 + 短证据
-  profiles/<profileId>/profile.json       # 聚合统计 + overrides
-  profiles/<profileId>/evidence.jsonl     # 当前版证据（≤80 字/条）
+  profiles/<profileId>/profile.json       # 统计 + 证据（单文件原子写，≤80 字/条）
   profiles/<profileId>/versions/<rev>.json
   reports/<reportId>.json                 # 体检结果（Issue/Edit/摘要，不含全文）
   feedback.jsonl

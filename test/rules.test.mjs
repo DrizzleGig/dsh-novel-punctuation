@@ -69,6 +69,14 @@ test("H12 reports a space after a full-width mark without touching the invariant
   assert.equal(h12[0].edits.length, 0);
 });
 
+test("H05 converts nested half-width parentheses around Chinese", () => {
+  const result = rules("((中文))");
+  const h05 = result.issues.filter((issue) => issue.ruleId === "H05");
+  assert.equal(h05.length, 2);
+  const edits = h05.flatMap((issue) => issue.edits);
+  assert.equal(edits.length, 4);
+});
+
 test("H18 converts ASCII quotes around Chinese", () => {
   const result = rules('他说："走吧。"');
   const h18 = result.issues.filter((issue) => issue.ruleId === "H18");

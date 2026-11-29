@@ -65,3 +65,11 @@ test("overlapping hard rules are filtered before apply", () => {
   const applied = applyEdits({ text, edits });
   assert.equal(applied.invariant.ok, true);
 });
+
+test("nested half-width parentheses are all converted", () => {
+  const text = "((中文))";
+  const result = runRules({ text, settings, profile: null });
+  const edits = result.issues.flatMap((issue) => issue.edits ?? []);
+  const applied = applyEdits({ text, edits });
+  assert.equal(applied.text, "（（中文））");
+});

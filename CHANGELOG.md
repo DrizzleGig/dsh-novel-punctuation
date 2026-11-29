@@ -21,12 +21,12 @@
 - **P0**：`deleteProfile/deleteWork/deleteSource` 缺 ID 时不再把 `safeName("")` 当路径递归删除；store 增加 `requireId()`，service 明确报 `invalid-id`。
 - **P1**：H06 长省略号串/H07 长破折号串整串一次编辑；H08/H09 重叠编辑过滤 + H09 吞掉后续句点；自动修只作用于 hard 层；R04 改手动。
 - **P1**：`FeatureStat` 保存 `kind`；来源聚合按 kind 分支，分布先归一化再平均；`mutateProfile` 锁内读改写，lock/unlock 不再丢更新；apply 拒绝已删除/已更新指纹的旧报告；路径统一走 `resolveInsideWorkspace`。
-- **P2**：`stripPunctuation` 不再把全角数学/货币符号算标点；未闭合 ASCII 引号标不确定；findPairs 深度改栈式；R01 低质量指纹不压制地域提示；删除作品清空 selectedWork；brief 保留注意行；同 work 导入/删除串行；损坏 JSON 隔离。
+- **P2**：`stripPunctuation` 不再把全角数学/货币符号算标点；未闭合 ASCII 引号标不确定；findPairs 深度改栈式；R01 低质量指纹不压制地域提示；删除作品清空 selectedWork；brief 保留注意行；同 work 导入/删除串行；损坏 JSON 隔离；H05 嵌套半角括号用配对栈全转；profile + evidence 改为单文件原子写（旧 evidence.jsonl 只读迁移）；`run` 不再清掉操作成功提示。**P2 已清零。**
 - 审查记录：`docs/punctuation-0.1.0-Codex审查-2026-11-29.md`（工作区 docs）。
 
 ### 测试
 
-- `npm test`：49 个用例通过（core / analysis / rules / fix / import / store / service / contract）。
+- `npm test`：51 个用例通过（core / analysis / rules / fix / import / store / service / contract）。
 - 覆盖：嵌套引号、跨段对话弃权、提示语误判、emoji/代理对、Markdown 保护区、zip 安全、损坏 JSON、并发 lock、删除指纹后旧报告、路径越界、apply/undo 不变式、RPC 合约。
 - happy-dom 客户端 harness：五页签与指纹/体检/设置页关键文案 PASS（真实 Remote `{ok:true,value}` 包装）。
 
@@ -35,7 +35,6 @@
 - 真实 DSH 窗口逐页点击、真实书导入、真实作者交互尚未完成；当前为本地单测 + 合成夹具 + happy-dom harness。
 - README 正文待网页端 ChatGPT 按工作区规则定稿；当前为事实版。
 - 真实 EPUB/DOCX 兼容性只测了合成样本；复杂脚注/批注/竖排可能未覆盖。
-- H05 嵌套半角括号只处理最内层；profile + evidence 不是目录级原子写；这两项排 0.2.x。
 - npm 上仍是 0.0.0 占位；发布 0.2.0 需要作者明确批准。
 
 ## 0.1.0（内部里程碑，未单独发布）

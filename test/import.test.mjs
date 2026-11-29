@@ -93,6 +93,10 @@ test("service imports, builds profile, briefs, checks and applies", async () => 
     const detail = await service.getProfile(built.profile.profileId);
     assert.equal(detail.features.dashPerK.kind, "density");
     assert.equal(detail.features.quoteStyle.kind, "dist");
+    const profileFile = path.join(dir, ".dsh-novel-punctuation", "profiles", built.profile.profileId, "profile.json");
+    const storedProfile = JSON.parse(await fs.readFile(profileFile, "utf8"));
+    assert.ok(Array.isArray(storedProfile.evidence));
+    await assert.rejects(() => fs.access(path.join(dir, ".dsh-novel-punctuation", "profiles", built.profile.profileId, "evidence.jsonl")));
 
     const brief = await service.brief({});
     assert.ok(brief.text.includes("标点简报"));

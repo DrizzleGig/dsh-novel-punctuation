@@ -176,15 +176,16 @@ window.__ModuleLoader__.load({
         return unwrap(value);
       }, [remote, sessionId]);
 
-      const run = React.useCallback(async (fn) => {
-        setBusy(true); setError(""); setNotice("");
+      const run = React.useCallback(async (fn, options = {}) => {
+        setBusy(true); setError("");
+        if (options.clearNotice !== false) setNotice("");
         try { return await fn(); }
         catch (err) { setError(err?.message || String(err)); return null; }
         finally { setBusy(false); }
       }, []);
 
       const refresh = React.useCallback(async () => {
-        const value = await run(() => call("getState", null, true));
+        const value = await run(() => call("getState", null, true), { clearNotice: false });
         if (!value) return;
         setState(value);
         setDraft((current) => current ?? value.settings);
