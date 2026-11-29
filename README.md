@@ -1,5 +1,9 @@
 # dsh-novel-punctuation
 
+[![npm](https://img.shields.io/npm/v/dsh-novel-punctuation.svg)](https://www.npmjs.com/package/dsh-novel-punctuation)
+[![license](https://img.shields.io/npm/l/dsh-novel-punctuation.svg)](https://github.com/DrizzleGig/dsh-novel-punctuation/blob/main/LICENSE)
+[![GitHub stars](https://img.shields.io/github/stars/DrizzleGig/dsh-novel-punctuation.svg?style=social)](https://github.com/DrizzleGig/dsh-novel-punctuation/stargazers)
+
 让标点也有自己的写作习惯。
 
 从你导入的真实小说中学习标点指纹：写前了解自己的标点习惯，写后检查和调整标点。只改标点，不改字词，让不同作品逐渐形成符合自己习惯的标点风格。
@@ -79,6 +83,14 @@ npm i dsh-novel-punctuation
 - DSH 真实窗口中的逐页交互、真实书/EPUB/DOCX 的大规模验证仍在后续版本进行。
 - 当前版本优先覆盖中文小说；复杂脚注、批注、竖排文本可能未完整覆盖。
 
-## License
+## 共同作者
 
-MIT
+0.2.0 共同作者：[@MiyueWinter](https://github.com/MiyueWinter) —— 文案、测试与反馈。
+
+## 喜欢它？
+
+如果「标点」帮你发现了稿子的标点问题，欢迎在 [GitHub](https://github.com/DrizzleGig/dsh-novel-punctuation) 点亮 ⭐，也欢迎 [Issue](https://github.com/DrizzleGig/dsh-novel-punctuation/issues) 或 [PR](https://github.com/DrizzleGig/dsh-novel-punctuation/pulls)。
+
+## 许可证
+
+MIT License，见 [LICENSE](LICENSE)。
