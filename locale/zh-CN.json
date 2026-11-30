@@ -1,7 +1,6 @@
 {
   "meta": {
     "title": "标点",
-    "detail": "docs/DETAIL.md",
     "description": "从真实小说语料学标点指纹：写前给 brief、写后只改标点不改字词；右栏语料/指纹/体检/学习/设置五页。只写 .dsh-novel-punctuation/，不写正文、不碰其他插件。"
   },
   "name": "标点",
