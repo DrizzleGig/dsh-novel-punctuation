@@ -113,7 +113,8 @@ test("chapter bands survive source balancing and brief counts occurrences, not s
   const multi = await build();
   assert.equal(multi.features.dashPerK.n, 5);
   assert.equal(multi.features.dashPerK.sourceCount, 2);
-  assert.equal(multi.features.dashPerK.value, expected.value / 2);
+  assert.equal(expected.count, 2); // two dash runs, not four characters
+  assert.equal(multi.features.dashPerK.value, Math.round(expected.value / 2 * 100) / 100);
   assert.match((await service.brief({ profileId: multi.profileId })).text, /档案里有 4 处/);
 });
 

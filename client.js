@@ -52,10 +52,12 @@ window.__ModuleLoader__.load({
         invoke("compareProfiles", [param("options", obj)]),
         invoke("exportReport", [param("options", obj)]),
         invoke("clearReportEvidence", [param("options", obj)]),
+        invoke("previewChapterTitles", []),
+        invoke("clearChapterTitles", [param("options", obj)]),
       ],
     };
 
-    const VERSION = "0.2.3";
+    const VERSION = "0.2.4";
     const TABS = [
       ["corpus", "语料"],
       ["profile", "指纹"],
@@ -155,7 +157,10 @@ window.__ModuleLoader__.load({
       const [selectedWork, setSelectedWork] = React.useState("");
       const [expandedWork, setExpandedWork] = React.useState("");
       const [sources, setSources] = React.useState([]);
-      const [selectedProfile, setSelectedProfile] = React.useState("");
+      const [profileChoice, setSelectedProfile] = React.useState("@default");
+      const profileMode = profileChoice === "@default" ? "default" : profileChoice ? "specified" : "preset";
+      const selectedProfile = profileMode === "default" ? state?.activeProfile?.profileId || "" : profileChoice;
+      const target = { profileMode, profileId: profileMode === "specified" ? selectedProfile : undefined };
       const [profileDetail, setProfileDetail] = React.useState(null);
       const [profileTick, setProfileTick] = React.useState(0);
       const [versions, setVersions] = React.useState([]);
@@ -163,6 +168,8 @@ window.__ModuleLoader__.load({
       const [compareRows, setCompareRows] = React.useState(null);
       const [importJson, setImportJson] = React.useState("");
       const [batchResult, setBatchResult] = React.useState(null);
+      const [batchPage, setBatchPage] = React.useState(0);
+      const [onlyProblems, setOnlyProblems] = React.useState(false);
       const [pasteText, setPasteText] = React.useState("");
       const [importPath, setImportPath] = React.useState("");
       const [importTitle, setImportTitle] = React.useState("");
@@ -177,7 +184,9 @@ window.__ModuleLoader__.load({
       const [selectedIssues, setSelectedIssues] = React.useState([]);
       const [fixedText, setFixedText] = React.useState("");
       const [appliedInfo, setAppliedInfo] = React.useState(null);
-      const [draft, setDraft] = React.useState(null);
+      const [changes, setChanges] = React.useState({ values: {}, expected: {} });
+      const draft = { ...state?.settings, ...changes.values };
+      const refreshVersion = React.useRef(0);
 
       const call = React.useCallback(async (name, options, noOptions) => {
         if (!remote) throw new Error("标点面板未连接（remote.punctuationPanel 未注册）");
@@ -197,12 +206,12 @@ window.__ModuleLoader__.load({
       }, []);
 
       const refresh = React.useCallback(async () => {
+        const ticket = ++refreshVersion.current;
         const value = await run(() => call("getState", null, true), { clearNotice: false });
-        if (!value) return;
+        if (!value || ticket !== refreshVersion.current) return;
         setState(value);
-        setDraft((current) => current ?? value.settings);
-        setSelectedProfile((current) => value.profiles?.some((item) => item.profileId === current)
-          ? current : value.activeProfile?.profileId || value.profiles?.[0]?.profileId || "");
+        setSelectedProfile((choice) => !choice || value.profiles?.some((p) => p.profileId === choice)
+          ? choice : "@default");
         const existing = (current) => value.works?.some((work) => work.workId === current) ? current : "";
         setSelectedWork(existing);
         setExpandedWork(existing);
@@ -222,7 +231,9 @@ window.__ModuleLoader__.load({
       }, [call, expandedWork, state?.works]);
 
       React.useEffect(() => {
-        if (!selectedProfile) { setProfileDetail(null); setVersions([]); return undefined; }
+        setProfileDetail(null);
+        setVersions([]);
+        if (!selectedProfile) return undefined;
         let alive = true;
         (async () => {
           try {
@@ -235,7 +246,7 @@ window.__ModuleLoader__.load({
           }
         })();
         return () => { alive = false; };
-      }, [call, selectedProfile, profileTick]);
+      }, [call, selectedProfile, profileTick, state?.profiles?.find((p) => p.profileId === selectedProfile)?.revision]);
 
       const activeProfile = state?.profiles?.find((item) => item.profileId === selectedProfile) ?? null;
 
@@ -243,6 +254,8 @@ window.__ModuleLoader__.load({
         checkGeneration.current++;
         setReport(null);
         setBatchResult(null);
+        setBatchPage(0);
+        setOnlyProblems(false);
         setIssues([]);
         setSelectedIssues([]);
         setFixedText("");
@@ -250,10 +263,13 @@ window.__ModuleLoader__.load({
         setFilter("");
       }, []);
 
+      const policyKey = JSON.stringify([state?.settings?.region, state?.settings?.register, mode,
+        state?.settings?.patternPack, state?.settings?.disabledRuleIds, state?.settings?.keepEvidence]);
       React.useEffect(() => {
         resetCheck();
+        setCompareRows(null);
         return () => { checkGeneration.current++; };
-      }, [resetCheck, selectedProfile, activeProfile?.revision]);
+      }, [resetCheck, selectedProfile, profileMode, activeProfile?.revision, policyKey]);
 
       function changeInput(setter, value) {
         resetCheck();
@@ -302,7 +318,7 @@ window.__ModuleLoader__.load({
       async function deleteProfile(profile) {
         if (!window.confirm(`删除指纹「${profile.name}」？`)) return;
         const value = await run(() => call("deleteProfile", { profileId: profile.profileId }));
-        if (value) { setSelectedProfile(""); setProfileDetail(null); await refresh(); }
+        if (value) { setSelectedProfile("@default"); setProfileDetail(null); await refresh(); }
       }
 
       async function checkNow(batch = false) {
@@ -314,7 +330,7 @@ window.__ModuleLoader__.load({
         const value = await run(() => call(batch ? "checkBatch" : "check", {
           text: text || undefined,
           path: text ? undefined : path,
-          profileId: selectedProfile || undefined,
+          ...target,
           mode,
         }), { generation });
         if (!value || generation !== checkGeneration.current) return;
@@ -335,7 +351,10 @@ window.__ModuleLoader__.load({
       async function compareNow() {
         if (!selectedProfile || !compareB) { setError("选两个指纹再对比。"); return; }
         const value = await run(() => call("compareProfiles", { a: selectedProfile, b: compareB }));
-        if (value) setCompareRows(value.rows ?? []);
+        if (value) {
+          setCompareRows(value.rows ?? []);
+          if (value.warning) setNotice(value.warning);
+        }
       }
 
       async function exportProfileNow() {
@@ -380,7 +399,7 @@ window.__ModuleLoader__.load({
         if (!value || generation !== checkGeneration.current) return;
         setFixedText(value.text);
         setAppliedInfo(value);
-        setNotice(`已应用 ${value.applied?.length ?? 0} 处；去掉标点后文本一致：${value.invariant?.ok ? "是" : "否"}`);
+        setNotice(`已应用 ${value.appliedCount} 条建议，共改 ${value.applied.length} 处。`);
       }
 
       async function lockRule(issue) {
@@ -388,14 +407,14 @@ window.__ModuleLoader__.load({
           action: "lock",
           ruleId: issue.ruleId,
           issueId: issue.issueId,
-          profileId: selectedProfile,
+          profileId: report.profileId,
         }));
-        if (value) { setNotice(`已锁定 ${issue.ruleId}；以后同类建议不再出现。`); await refresh(); setProfileTick((x) => x + 1); }
+        if (value) { setNotice(value.warning || `已锁定 ${issue.ruleId}，以后同类建议不再出现。`); await refresh(); setProfileTick((x) => x + 1); }
       }
 
       async function unlockRule(ruleId) {
         const value = await run(() => call("feedback", { action: "unlock", ruleId, profileId: selectedProfile }));
-        if (value) { setNotice(`已解锁 ${ruleId}。`); await refresh(); setProfileTick((x) => x + 1); }
+        if (value) { setNotice(value.warning || `已解锁 ${ruleId}。`); await refresh(); setProfileTick((x) => x + 1); }
       }
 
       async function restore(revision) {
@@ -404,15 +423,13 @@ window.__ModuleLoader__.load({
       }
 
       async function saveSettings() {
-        if (!draft) return;
-        const { region, register, strictness, patternPack, keepEvidence, autoApplySafeHardRules, disabledRuleIds } = draft;
         const value = await run(() => call("saveSettings", {
-          region, register, strictness, patternPack, keepEvidence, autoApplySafeHardRules, disabledRuleIds,
+          ...changes.values, expected: changes.expected, confirmRecovery: state.settings.recoveryRequired === true,
         }));
         if (value) {
           resetCheck();
           setModeOverride("");
-          setDraft(value.settings ?? draft);
+          setChanges({ values: {}, expected: {} });
           setNotice("设置已保存。");
           await refresh();
         }
@@ -424,6 +441,21 @@ window.__ModuleLoader__.load({
         if (!value) return;
         resetCheck();
         setNotice(`已清理 ${value.updated} 份体检报告，跳过 ${value.skipped} 份异常报告。`);
+      }
+
+      async function cleanIndex() {
+        const preview = await run(() => call("previewChapterTitles", null, true));
+        if (!preview) return;
+        if (!preview.titles) {
+          setNotice(`没有可清理的章节标题，跳过 ${preview.skipped} 份异常来源。`);
+          return;
+        }
+        if (!window.confirm(`将 ${preview.sources} 份来源中的 ${preview.titles} 个章节标题替换为序号，含正常章名。跳过 ${preview.skipped} 份异常来源。保留书稿、作品、来源、统计、短证据与指纹。此操作不可撤销，确认清理？`)) return;
+        const result = await run(() => call("clearChapterTitles", { confirmed: true, previewToken: preview.previewToken }));
+        if (result) {
+          resetCheck();
+          setNotice(`已清理 ${result.updated} 份来源的 ${result.replaced} 个章名，跳过 ${result.skipped} 份异常或已变化来源。`);
+        }
       }
 
       function toggleIssue(issueId) {
@@ -496,16 +528,26 @@ window.__ModuleLoader__.load({
         );
       }
 
+      function profilePicker() {
+        return h("select", { "aria-label": "体检指纹", style: { ...S.input, flex: 1 }, value: profileChoice,
+          onChange: (event) => setSelectedProfile(event.target.value) },
+          h("option", { value: "@default" }, "使用默认指纹" + (state.activeProfile ? " · " + state.activeProfile.name : "（尚未建立）")),
+          h("option", { value: "" }, "仅地域与文体预设"),
+          state.profiles.map((p) => h("option", { key: p.profileId, value: p.profileId }, p.name + " · " + (QUALITY_LABEL[p.quality] || p.quality))),
+        );
+      }
+
       function renderProfile() {
         const detail = profileDetail;
         return h("div", null,
           h("div", { style: S.row },
-            h("select", { style: { ...S.input, flex: 1 }, value: selectedProfile, onChange: (event) => setSelectedProfile(event.target.value) },
-              h("option", { value: "" }, (state?.profiles?.length ?? 0) ? "选择指纹" : "还没有指纹"),
-              (state?.profiles ?? []).map((profile) => h("option", { key: profile.profileId, value: profile.profileId }, `${profile.name} · ${profile.quality}`)),
-            ),
+            profilePicker(),
             h("button", { style: S.primary, onClick: buildProfile, disabled: busy }, "新建指纹"),
           ),
+          h("button", { style: S.button, disabled: busy, onClick: async () => {
+            const value = await run(() => call("brief", target));
+            if (value) setNotice(value.text);
+          } }, "生成写前简报"),
           activeProfile ? h("div", { style: { ...S.card, marginTop: 8 } },
             h("div", { style: S.row },
               h("div", { style: { fontWeight: 600, flex: 1 } }, activeProfile.name),
@@ -515,7 +557,7 @@ window.__ModuleLoader__.load({
             h("div", { style: { ...S.muted, marginTop: 4 } }, `revision ${activeProfile.revision} · ${activeProfile.chunkCount} 个章节块 · 更新 ${time(activeProfile.updatedAt)}`),
             h("div", { style: { ...S.row, marginTop: 6 } },
               h("button", { style: S.button, onClick: () => deleteProfile(activeProfile) }, "删除指纹"),
-              h("button", { style: S.button, onClick: async () => { const value = await run(() => call("brief", { profileId: selectedProfile })); if (value) setNotice(value.text); } }, "生成写前简报"),
+              activeProfile.statsVersion === 1 ? h("span", { style: S.muted }, "旧版按符号计数。重新导入并建指纹后可按次数比较。") : null,
             ),
             h("div", { style: { display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6, marginTop: 8 } },
               [["引号", activeProfile.quoteStyle || "未覆盖"], ["省略号", activeProfile.ellipsisForm || "未覆盖"], ["破折号/千字", fmt(activeProfile.dashPerK)], ["分号/千字", fmt(activeProfile.semicolonPerK)], ["对话占比", `${Math.round((activeProfile.dialogueRatio ?? 0) * 100)}%`], ["句长中位", fmt(activeProfile.sentenceLengthMedian)]].map(([label, value]) =>
@@ -527,17 +569,17 @@ window.__ModuleLoader__.load({
               h("summary", { style: { cursor: "pointer", fontSize: 12 } }, `证据片段（${detail.evidence.length}，≤80 字）`),
               detail.evidence.slice(0, 8).map((item, index) => h("div", { key: index, style: { ...S.muted, marginTop: 4 } }, `第 ${item.chapter + 1} 章 · ${item.feature}：${item.quote}`)),
             ) : null,
-          ) : h("div", { style: S.muted }, "还没有指纹。导入语料后点“新建指纹”；没有指纹也能用预设做体检。"),
-          activeProfile ? h("div", { style: { ...S.card, marginTop: 8 } },
+          ) : h("div", { style: S.muted }, "当前按地域与文体预设检查，不使用指纹。"),
+          h("div", { style: { ...S.card, marginTop: 8 } },
             h("div", { style: { fontWeight: 600, marginBottom: 4 } }, "对比与迁移"),
-            h("div", { style: S.row },
+            activeProfile ? h("div", { style: S.row },
               h("select", { style: { ...S.input, flex: 1 }, value: compareB, onChange: (event) => setCompareB(event.target.value) },
                 h("option", { value: "" }, "选择另一个指纹"),
                 (state?.profiles ?? []).filter((profile) => profile.profileId !== selectedProfile).map((profile) => h("option", { key: profile.profileId, value: profile.profileId }, profile.name)),
               ),
               h("button", { style: S.button, disabled: busy || !compareB, onClick: compareNow }, "对比"),
               h("button", { style: S.button, onClick: exportProfileNow }, "导出 JSON"),
-            ),
+            ) : null,
             compareRows ? h("div", { style: { marginTop: 6 } },
               compareRows.slice(0, 12).map((row) => h("div", { key: row.key, style: { ...S.muted, marginTop: 2 } },
                 `${row.key}：${fmt(row.left)} → ${fmt(row.right)}${row.delta !== undefined ? `（${row.delta > 0 ? "+" : ""}${row.delta}）` : ""}`)),
@@ -547,7 +589,7 @@ window.__ModuleLoader__.load({
               h("textarea", { style: { ...S.textarea, minHeight: 80, marginTop: 5 }, placeholder: "粘贴导出的指纹 JSON", value: importJson, onChange: (event) => setImportJson(event.target.value) }),
               h("button", { style: { ...S.button, marginTop: 5 }, onClick: importProfileNow, disabled: busy || !importJson.trim() }, "导入"),
             ),
-          ) : null,
+          ),
         );
       }
 
@@ -563,7 +605,7 @@ window.__ModuleLoader__.load({
           h("div", { style: { marginTop: 4 } }, `${issue.actual || "（空）"} → ${issue.suggestion || "保留"}`),
           h("div", { style: { ...S.muted, marginTop: 2 } }, issue.explanation),
           issue.evidence?.quote ? h("div", { style: { ...S.muted, marginTop: 3, fontStyle: "italic" } }, `“${issue.evidence.quote}”`) : null,
-          selectedProfile ? h("div", { style: { ...S.row, marginTop: 5 } },
+          report?.profileId ? h("div", { style: { ...S.row, marginTop: 5 } },
             issue.layer !== "hard" ? h("button", { style: S.button, onClick: () => lockRule(issue) }, "锁定此类（不再提示）") : null,
             h("button", { style: S.button, onClick: () => { call("feedback", { action: "ignore", ruleId: issue.ruleId, issueId: issue.issueId }).then(refresh).catch(() => undefined); } }, "忽略"),
           ) : null,
@@ -571,6 +613,11 @@ window.__ModuleLoader__.load({
       }
 
       function renderCheck() {
+        const result = batchResult ?? report;
+        const profile = state.profiles.find((p) => p.profileId === result?.profileId);
+        const chapters = (batchResult?.chapters ?? []).filter((chapter) => !onlyProblems || chapter.summary.total);
+        const pageSize = 30;
+        const first = batchPage * pageSize;
         return h("div", null,
           h("div", { style: S.card },
             h("textarea", { style: S.textarea, placeholder: "粘贴待检文本（建议一章）", value: checkText, onChange: (event) => changeInput(setCheckText, event.target.value) }),
@@ -584,18 +631,34 @@ window.__ModuleLoader__.load({
               h("button", { style: S.primary, disabled: busy, onClick: () => checkNow() }, busy ? "检查中…" : "开始体检"),
               h("button", { style: S.button, disabled: busy, onClick: () => checkNow(true) }, "整本体检"),
             ),
-            h("div", { style: { ...S.muted, marginTop: 5 } }, `目标：${activeProfile?.name ?? "未使用指纹（按地域/文体预设）"}；只改标点，不改字词。`),
+            h("div", { style: { ...S.row, marginTop: 6 } }, profilePicker()),
+            h("div", { style: { ...S.muted, marginTop: 5 } }, `目标 · ${activeProfile?.name ?? "未使用指纹（按地域/文体预设）"}`),
+            result ? h("div", { style: S.muted },
+              `本次依据 · ${result.profileId ? (profile?.name || result.profileId) + " · revision " + result.profileRevision : "仅地域与文体预设"}`,
+              result.coordinates?.basis !== "original" ? h("div", null, result.coordinates?.description) : null,
+              result.settingsWarning ? h("div", { style: S.error }, result.settingsWarning) : null,
+            ) : null,
           ),
           batchResult ? h("div", { style: { ...S.card, marginTop: 8 } },
             h("div", { style: S.row },
               h("div", { style: { fontWeight: 600, flex: 1 } }, `整本体检：${batchResult.chapterCount} 章`),
               h("span", { style: S.chip() }, `${batchResult.totalIssues} 条`),
             ),
-            h("div", { style: S.muted }, "只显示每章摘要；逐条应用请把该章文本粘贴到上方单独体检。"),
-            (batchResult.chapters ?? []).slice(0, 30).map((chapter) => h("div", { key: chapter.index, style: { ...S.row, marginTop: 3 } },
+            h("div", { style: S.muted }, `各章报告共列出 ${batchResult.listed} 条，未列出 ${batchResult.omitted} 条。请粘贴单章正文复查和应用。`),
+            h("label", { style: S.row },
+              h("input", { type: "checkbox", checked: onlyProblems, onChange: (event) => { setOnlyProblems(event.target.checked); setBatchPage(0); } }),
+              "仅看有问题的章节"),
+            h("div", { style: S.row },
+              h("button", { style: S.button, disabled: !batchPage, onClick: () => setBatchPage(batchPage - 1) }, "上一页"),
+              h("span", { style: S.muted }, chapters.length ? `${first + 1}–${Math.min(first + pageSize, chapters.length)} / ${chapters.length} 章` : "无匹配章节"),
+              h("button", { style: S.button, disabled: first + pageSize >= chapters.length, onClick: () => setBatchPage(batchPage + 1) }, "下一页"),
+            ),
+            chapters.slice(first, first + pageSize).map((chapter) => h("div", { key: chapter.index, style: { ...S.row, marginTop: 3 } },
               h("span", { style: { ...S.muted, flex: 1 } }, `${chapter.index + 1}. ${chapter.title}`),
               h("span", { style: S.chip(chapter.summary.errors ? "error" : "muted") }, `错误 ${chapter.summary.errors}`),
               h("span", { style: S.chip(chapter.summary.warnings ? "warning" : "muted") }, `警告 ${chapter.summary.warnings}`),
+              h("span", { style: S.chip() }, `提示 ${chapter.summary.infos}`),
+              chapter.truncated ? h("span", { style: S.muted }, `未列出 ${chapter.omitted} 条`) : null,
             )),
           ) : null,
           report ? h("div", { style: { ...S.card, marginTop: 8 } },
@@ -603,14 +666,15 @@ window.__ModuleLoader__.load({
               h("span", { style: S.chip("error") }, `错误 ${report.summary.errors}`),
               h("span", { style: S.chip("warning") }, `警告 ${report.summary.warnings}`),
               h("span", { style: S.chip() }, `提示 ${report.summary.infos}`),
-              h("span", { style: { ...S.muted, marginLeft: "auto" } }, report.truncated ? "已截断" : "完整"),
+              h("span", { style: { ...S.muted, marginLeft: "auto" } },
+                `列出 ${report.listed} / ${report.summary.total} 条` + (report.truncated ? `，已截断 ${report.omitted} 条` : "")),
             ),
             h("div", { style: { ...S.row, marginTop: 6 } },
               LAYERS.map(([value, label]) => h("button", { key: value || "all", style: S.tab(filter === value), onClick: () => setFilter(value) }, label)),
             ),
             h("div", { style: { ...S.row, marginTop: 6 } },
-              h("button", { style: S.primary, disabled: busy || !selectedIssues.length, onClick: () => applySelected(false) }, `应用选中（${selectedIssues.length}）`),
-              h("button", { style: S.button, disabled: busy, onClick: () => applySelected(true) }, "自动修硬错误"),
+              h("button", { style: S.primary, disabled: busy || !checkText.trim() || !selectedIssues.length, onClick: () => applySelected(false) }, `应用选中（${selectedIssues.length}）`),
+              h("button", { style: S.button, disabled: busy || !checkText.trim(), onClick: () => applySelected(true) }, "自动修硬错误"),
               h("button", { style: S.button, disabled: busy, onClick: exportReportNow }, "导出报告"),
             ),
             !checkText.trim() ? h("div", { style: { ...S.muted, marginTop: 5 } }, "路径体检只报告。要应用修改，请粘贴正文后重新体检。") : null,
@@ -625,7 +689,9 @@ window.__ModuleLoader__.load({
               h("button", { style: S.primary, onClick: copyFixed }, "复制结果"),
               h("button", { style: S.button, onClick: () => { setFixedText(""); setAppliedInfo(null); } }, "关闭"),
             ),
-            h("div", { style: { ...S.muted, marginTop: 4 } }, `已改 ${appliedInfo?.applied?.length ?? 0} 处；不写书稿文件，复制后由你决定。`),
+            h("div", { style: { ...S.muted, marginTop: 4 } },
+              `已改 ${appliedInfo.applied.length} 处，已应用 ${appliedInfo.appliedCount} 条建议，另有 ${appliedInfo.notApplied} 条未应用。不写书稿文件。`),
+            appliedInfo.truncated ? h("div", { style: S.error }, `其中 ${appliedInfo.omitted} 条未列出，请分段重新体检。`) : null,
           ) : null,
           filteredIssues.length ? h("div", { style: { marginTop: 8 } }, filteredIssues.map(renderIssue)) : (report ? h("div", { style: S.muted }, "当前筛选下没有建议。") : null),
         );
@@ -659,8 +725,20 @@ window.__ModuleLoader__.load({
       }
 
       function renderSettings() {
-        if (!draft) return h("div", { style: S.muted }, "加载中…");
-        const update = (patch) => setDraft({ ...draft, ...patch });
+        const update = (patch) => setChanges((previous) => {
+          const values = { ...previous.values };
+          const expected = { ...previous.expected };
+          for (const [key, value] of Object.entries(patch)) {
+            if (JSON.stringify(value) === JSON.stringify(state.settings[key])) {
+              delete expected[key];
+              delete values[key];
+            } else {
+              if (!Object.hasOwn(expected, key)) expected[key] = state.settings[key];
+              values[key] = value;
+            }
+          }
+          return { values, expected };
+        });
         const disabled = new Set(draft.disabledRuleIds ?? []);
         const toggleRule = (ruleId) => {
           const next = new Set(disabled);
@@ -725,10 +803,13 @@ window.__ModuleLoader__.load({
             h("div", { style: { ...S.muted, marginTop: 4 } }, state?.settings ? `目录：.dsh-novel-punctuation/` : ""),
             h("div", { style: { ...S.muted, marginTop: 4 } }, "删除作品会删来源/证据；指纹需手动删除。所有数据只在本机。"),
             h("button", { style: { ...S.button, marginTop: 6 }, onClick: clearReportEvidence, disabled: busy }, "清除历史体检报告中的原文片段"),
+            h("div", { style: { ...S.muted, marginTop: 6 } }, "旧索引可能把段落误当成章名。可预览并将全部来源的章名替换为序号，保留统计。"),
+            h("button", { style: { ...S.button, marginTop: 6 }, onClick: cleanIndex, disabled: busy }, "预览并清理章节索引中的标题"),
           ),
           h("div", { style: { ...S.row, marginTop: 8 } },
-            h("button", { style: S.primary, onClick: saveSettings, disabled: busy }, "保存设置"),
-            h("button", { style: S.button, onClick: () => setDraft(state?.settings ?? draft) }, "还原"),
+            h("button", { style: S.primary, onClick: saveSettings, disabled: busy },
+              state.settings.recoveryRequired ? "确认恢复并保存设置" : "保存设置"),
+            h("button", { style: S.button, onClick: () => setChanges({ values: {}, expected: {} }) }, "还原"),
           ),
         );
       }
@@ -755,6 +836,7 @@ window.__ModuleLoader__.load({
           TABS.map(([id, label]) => h("button", { key: id, style: S.tab(tab === id), onClick: () => setTab(id) }, label)),
           h("button", { style: { ...S.button, marginLeft: "auto" }, onClick: () => refresh() }, "刷新"),
         ),
+        state.settings.recoveryRequired ? h("div", { style: S.error }, "设置文件损坏或缺失，已暂停保存证据。请在设置页核对后确认恢复。") : null,
         error ? h("div", { style: S.error }, error) : null,
         notice ? h("div", { style: S.notice }, notice) : null,
         tab === "corpus" ? renderCorpus() : null,

@@ -2,7 +2,7 @@
 // and happy-dom installed. No DSH session or user workspace is accessed.
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
@@ -39,7 +39,8 @@ try {
   let delayed;
   const remote = {};
   for (const name of ["getState", "getProfile", "listProfileVersions", "check", "checkBatch", "apply",
-    "feedback", "restoreProfile", "clearReportEvidence", "saveSettings", "importSource", "listSources", "deleteSource"]) {
+    "feedback", "restoreProfile", "clearReportEvidence", "saveSettings", "importSource", "listSources", "deleteSource",
+    "previewChapterTitles", "clearChapterTitles", "brief"]) {
     remote[name] = (_sessionId, opts = {}) => {
       const invoke = async () => {
         if (name === "check" || name === "checkBatch") checkedModes.push(opts.mode);
@@ -52,7 +53,10 @@ try {
         if (name === "restoreProfile") return service.restoreProfile(opts.profileId, opts.revision);
         return service[name](opts);
       };
-      const result = invoke().then((value) => ({ ok: true, value }));
+      const result = invoke().then(
+        (value) => ({ ok: true, value }),
+        (error) => ({ ok: false, error: { code: error.code, message: error.message } }),
+      );
       pending.add(result);
       return result;
     };
@@ -187,6 +191,81 @@ try {
   await click(cleanup);
   assert.equal(await hasEvidence(), false);
   console.log("PASS panel: whitespace, batch, lock, restore, cancel and confirm evidence cleanup");
+
+  const labelInput = (label) => [...container.querySelectorAll("label")]
+    .find((el) => el.textContent.includes(label)).querySelector("input");
+  await service.saveSettings({ keepEvidence: false });
+  await click("刷新");
+  assert.equal(labelInput("保存不超过").checked, false);
+  await step(() => change('select[aria-label="默认严格度"]', "strict"));
+  await click("保存设置");
+  assert.equal((await service.getSettings()).keepEvidence, false);
+  await step(() => change('select[aria-label="默认严格度"]', "balanced"));
+  await service.saveSettings({ strictness: "conservative" });
+  await click("保存设置");
+  assert.match(container.textContent, /已在别处修改/);
+  await click("刷新");
+  await click("还原");
+  assert.equal(container.querySelector('select[aria-label="默认严格度"]').value, "conservative");
+  await service.saveSettings({ strictness: "balanced" });
+  await service.feedback({ action: "lock", ruleId: "R02", profileId });
+  await click("刷新");
+  await click("指纹");
+  const choice = 'select[aria-label="体检指纹"]';
+  await step(() => change(choice, ""));
+  await click("刷新");
+  await click("生成写前简报");
+  assert.match(container.textContent, /标点简报·预设/);
+  await click("体检");
+  await paste("太好了！！！");
+  await click("开始体检");
+  assert.match(container.textContent, /未使用指纹/);
+  assert.match(container.textContent, /R02/);
+  assert.equal((await store.listReports())[0].profileId, "");
+  for (const selection of ["@default", profileId]) {
+    await step(() => change(choice, selection));
+    await click("开始体检");
+    assert.doesNotMatch(container.textContent, /R02/);
+    assert.equal((await store.listReports())[0].profileId, profileId);
+  }
+  console.log("PASS panel: refresh, settings conflict and explicit preset/default/profile selection");
+
+  await step(() => change(choice, ""));
+  await paste(Array.from({ length: 31 }, (_, i) => "第" + (i + 1) + "章 雨\n" + (i === 30 ? "他,来了。" : "他来了。")).join("\n"));
+  await click("整本体检");
+  assert.match(container.textContent, /31 章，共 1 条/);
+  assert.match(container.textContent, /1–30 \/ 31 章/);
+  await click("下一页");
+  assert.match(container.textContent, /错误 1/);
+  assert.match(container.textContent, /31–31 \/ 31 章/);
+  await step(() => labelInput("仅看有问题").click());
+  assert.match(container.textContent, /1–1 \/ 1 章/);
+  assert.match(container.textContent, /第 31 章/);
+  await paste("甲,乙。\n".repeat(60));
+  await click("开始体检");
+  await click("自动修硬错误");
+  assert.match(container.textContent, /列出 50 \/ 60/);
+  assert.match(container.textContent, /10 条未应用/);
+  assert.equal(preview().split(",").length - 1, 10);
+  assert.ok(!(await hasEvidence()));
+  console.log("PASS panel: paged chapter results, issues-only filter and incomplete preview");
+
+  await click("设置");
+  await writeFile(store.resolve("settings.json"), "{");
+  await click("刷新");
+  assert.match(container.textContent, /暂停保存证据/);
+  await click("确认恢复并保存设置");
+  assert.equal((await service.getSettings()).keepEvidence, false);
+  await service.saveSettings({ keepEvidence: true });
+  await service.importSource({ text: "第一章 春\n起风。\n第二章 冬\n落雪。" });
+  const cleanIndex = "预览并清理章节索引中的标题";
+  win.confirm = () => false;
+  await click(cleanIndex);
+  assert.equal((await service.previewChapterTitles()).titles, 2);
+  win.confirm = (message) => message.includes("2 个章节标题");
+  await click(cleanIndex);
+  assert.equal((await service.previewChapterTitles()).titles, 0);
+  console.log("PASS panel: damaged settings notice, index preview, cancel and confirm");
 } finally {
   await act(async () => root.unmount());
   await rm(dir, { recursive: true, force: true });

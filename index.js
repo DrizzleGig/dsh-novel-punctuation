@@ -9,7 +9,7 @@ import path from "node:path";
 import { access } from "node:fs/promises";
 import { PunctuationStore } from "./lib/store.mjs";
 import { PunctuationService } from "./lib/service.mjs";
-import { importSource as readSource, resolveInsideWorkspace } from "./lib/import/index.mjs";
+import { resolveInsideWorkspace } from "./lib/import/index.mjs";
 import { TOOL_INJECT } from "./lib/inject.mjs";
 
 export const name = "novel-punctuation";
@@ -25,6 +25,11 @@ const output = {
 const dirParam = {
   type: "string",
   description: "工作区根目录（绝对路径）。插件只在这个目录下的 .dsh-novel-punctuation/ 读写。",
+};
+
+const profileModeParam = {
+  type: "string", enum: ["default", "preset", "specified"],
+  description: "default 使用当前默认指纹，preset 仅用地域与文体预设，specified 使用 profileId。省略时根据是否传入 profileId 选择。",
 };
 
 let hostCtx = null;
@@ -156,6 +161,7 @@ const tools = [
       properties: {
         dir: dirParam,
         profileId: { type: "string" },
+        profileMode: profileModeParam,
         maxChars: { type: "number" },
       },
       required: ["dir"],
@@ -165,7 +171,7 @@ const tools = [
     execute: guarded(async (args, exec) => {
       const dir = await requireDir(args, exec);
       const service = await serviceFor(dir, exec);
-      return service.brief({ profileId: args.profileId, maxChars: args.maxChars });
+      return service.brief(args);
     }),
   },
   {
@@ -176,8 +182,9 @@ const tools = [
       properties: {
         dir: dirParam,
         text: { type: "string" },
-        path: { type: "string", description: "工作区内的 TXT/MD/DOCX/EPUB 路径；与 text 二选一。" },
+        path: { type: "string", description: "与 text 二选一。TXT 位置基于解码正文，MD、DOCX 和 EPUB 基于提取文本，详见返回的 coordinates。" },
         profileId: { type: "string" },
+        profileMode: profileModeParam,
         mode: { type: "string", enum: ["conservative", "balanced", "strict"] },
         kinds: { type: "array", items: { type: "string", enum: ["hard", "register", "author", "pattern"] } },
         batch: { type: "boolean", description: "true=按章节批量体检，返回每章摘要。" },
@@ -190,21 +197,7 @@ const tools = [
     execute: guarded(async (args, exec) => {
       const dir = await requireDir(args, exec);
       const service = await serviceFor(dir, exec);
-      let text = args.text;
-      if (!text && args.path) {
-        const imported = await readSource({ path: resolveInsideWorkspace(dir, args.path) });
-        text = imported.text;
-      }
-      if (args.batch === true) {
-        return service.checkBatch({ text, profileId: args.profileId, mode: args.mode });
-      }
-      return service.check({
-        text,
-        profileId: args.profileId,
-        mode: args.mode,
-        kinds: args.kinds,
-        limit: args.limit,
-      });
+      return args.batch === true ? service.checkBatch(args) : service.check(args);
     }),
   },
   {
