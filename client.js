@@ -51,10 +51,11 @@ window.__ModuleLoader__.load({
         invoke("listFeedback", [param("options", obj)]),
         invoke("compareProfiles", [param("options", obj)]),
         invoke("exportReport", [param("options", obj)]),
+        invoke("clearReportEvidence", [param("options", obj)]),
       ],
     };
 
-    const VERSION = "0.2.0";
+    const VERSION = "0.2.3";
     const TABS = [
       ["corpus", "语料"],
       ["profile", "指纹"],
@@ -142,12 +143,18 @@ window.__ModuleLoader__.load({
     }
 
     function Panel({ sessionId, remote }) {
+      return h(SessionPanel, { key: sessionId, sessionId, remote });
+    }
+
+    function SessionPanel({ sessionId, remote }) {
       const [state, setState] = React.useState(null);
       const [tab, setTab] = React.useState("corpus");
       const [busy, setBusy] = React.useState(false);
       const [error, setError] = React.useState("");
       const [notice, setNotice] = React.useState("");
       const [selectedWork, setSelectedWork] = React.useState("");
+      const [expandedWork, setExpandedWork] = React.useState("");
+      const [sources, setSources] = React.useState([]);
       const [selectedProfile, setSelectedProfile] = React.useState("");
       const [profileDetail, setProfileDetail] = React.useState(null);
       const [profileTick, setProfileTick] = React.useState(0);
@@ -161,7 +168,9 @@ window.__ModuleLoader__.load({
       const [importTitle, setImportTitle] = React.useState("");
       const [checkText, setCheckText] = React.useState("");
       const [checkPath, setCheckPath] = React.useState("");
-      const [mode, setMode] = React.useState("balanced");
+      const [modeOverride, setModeOverride] = React.useState("");
+      const mode = modeOverride || state?.settings?.strictness || "balanced";
+      const checkGeneration = React.useRef(0);
       const [report, setReport] = React.useState(null);
       const [issues, setIssues] = React.useState([]);
       const [filter, setFilter] = React.useState("");
@@ -180,7 +189,10 @@ window.__ModuleLoader__.load({
         setBusy(true); setError("");
         if (options.clearNotice !== false) setNotice("");
         try { return await fn(); }
-        catch (err) { setError(err?.message || String(err)); return null; }
+        catch (err) {
+          if (options.generation == null || options.generation === checkGeneration.current) setError(err?.message || String(err));
+          return null;
+        }
         finally { setBusy(false); }
       }, []);
 
@@ -189,11 +201,25 @@ window.__ModuleLoader__.load({
         if (!value) return;
         setState(value);
         setDraft((current) => current ?? value.settings);
-        setSelectedProfile((current) => current || value.activeProfile?.profileId || value.profiles?.[0]?.profileId || "");
-        setSelectedWork((current) => current || value.works?.[0]?.workId || "");
+        setSelectedProfile((current) => value.profiles?.some((item) => item.profileId === current)
+          ? current : value.activeProfile?.profileId || value.profiles?.[0]?.profileId || "");
+        const existing = (current) => value.works?.some((work) => work.workId === current) ? current : "";
+        setSelectedWork(existing);
+        setExpandedWork(existing);
       }, [call, run]);
 
       React.useEffect(() => { refresh().catch(() => undefined); }, [refresh]);
+
+      React.useEffect(() => {
+        let alive = true;
+        setSources([]);
+        if (expandedWork) {
+          call("listSources", { workId: expandedWork, summaryOnly: true })
+            .then((value) => { if (alive) setSources(value.sources ?? []); })
+            .catch((err) => { if (alive) setError(err.message); });
+        }
+        return () => { alive = false; };
+      }, [call, expandedWork, state?.works]);
 
       React.useEffect(() => {
         if (!selectedProfile) { setProfileDetail(null); setVersions([]); return undefined; }
@@ -213,6 +239,29 @@ window.__ModuleLoader__.load({
 
       const activeProfile = state?.profiles?.find((item) => item.profileId === selectedProfile) ?? null;
 
+      const resetCheck = React.useCallback(() => {
+        checkGeneration.current++;
+        setReport(null);
+        setBatchResult(null);
+        setIssues([]);
+        setSelectedIssues([]);
+        setFixedText("");
+        setAppliedInfo(null);
+        setFilter("");
+      }, []);
+
+      React.useEffect(() => {
+        resetCheck();
+        return () => { checkGeneration.current++; };
+      }, [resetCheck, selectedProfile, activeProfile?.revision]);
+
+      function changeInput(setter, value) {
+        resetCheck();
+        setError("");
+        setNotice("");
+        setter(value);
+      }
+
       async function importNow() {
         const text = pasteText.trim();
         const path = importPath.trim();
@@ -226,7 +275,14 @@ window.__ModuleLoader__.load({
         if (!value) return;
         setNotice(`已导入《${value.title}》：${value.chars} 字 / ${value.chapters} 章；${value.warnings?.length ? value.warnings.join("；") : "无警告"}`);
         setPasteText(""); setImportPath(""); setImportTitle("");
+        setSelectedWork("");
         await refresh();
+      }
+
+      async function removeSource(work, source) {
+        if (!window.confirm(`从《${work.title}》移除来源「${source.title}」？该来源的统计和证据会被删除，已有指纹不变。`)) return;
+        const value = await run(() => call("deleteSource", { workId: work.workId, sourceId: source.sourceId }));
+        if (value) { setNotice("已移除来源。"); await refresh(); }
       }
 
       async function buildProfile() {
@@ -249,41 +305,31 @@ window.__ModuleLoader__.load({
         if (value) { setSelectedProfile(""); setProfileDetail(null); await refresh(); }
       }
 
-      async function checkNow() {
-        const text = checkText.trim();
+      async function checkNow(batch = false) {
+        const text = checkText.trim() ? checkText : "";
         const path = checkPath.trim();
         if (!text && !path) { setError("请粘贴待检文本或填写文件路径。"); return; }
-        const value = await run(() => call("check", {
+        resetCheck();
+        const generation = checkGeneration.current;
+        const value = await run(() => call(batch ? "checkBatch" : "check", {
           text: text || undefined,
           path: text ? undefined : path,
           profileId: selectedProfile || undefined,
           mode,
-        }));
-        if (!value) return;
+        }), { generation });
+        if (!value || generation !== checkGeneration.current) return;
+        if (batch) {
+          setBatchResult(value);
+          setNotice(`整本体检完成：${value.chapterCount} 章，共 ${value.totalIssues} 条。`);
+          return;
+        }
         setReport(value);
         setIssues(value.issues ?? []);
-        setSelectedIssues([]);
-        setFixedText("");
-        setAppliedInfo(null);
-        setBatchResult(null);
         setNotice(`体检完成：${value.summary.total} 条；${value.truncated ? "已截断，只显示前 " + (value.issues?.length ?? 0) + " 条。" : "未截断。"}`);
-      }
-
-      async function checkBatchNow() {
-        const text = checkText.trim();
-        const path = checkPath.trim();
-        if (!text && !path) { setError("请粘贴待检文本或填写文件路径。"); return; }
-        const value = await run(() => call("checkBatch", {
-          text: text || undefined,
-          path: text ? undefined : path,
-          profileId: selectedProfile || undefined,
-          mode,
-        }));
-        if (!value) return;
-        setBatchResult(value);
-        setReport(null);
-        setIssues([]);
-        setNotice(`整本体检完成：${value.chapterCount} 章，共 ${value.totalIssues} 条。`);
+        if (text && state.settings.autoApplySafeHardRules && value.issues.some((issue) =>
+          issue.layer === "hard" && issue.fixability === "auto" && issue.edits?.length)) {
+          await applySelected(true, value);
+        }
       }
 
       async function compareNow() {
@@ -317,18 +363,21 @@ window.__ModuleLoader__.load({
         await refresh();
       }
 
-      async function applySelected(auto) {
-        if (!report) { setError("先做一次体检。"); return; }
+      async function applySelected(auto, target = report) {
+        if (!target) { setError("先做一次体检。"); return; }
         if (!checkText.trim()) { setError("路径体检只报告；应用请在文本框粘贴同一段文本。"); return; }
         const ids = auto ? [] : selectedIssues;
         if (!auto && !ids.length) { setError("先勾选要应用的标点建议。"); return; }
+        const generation = checkGeneration.current;
+        setFixedText("");
+        setAppliedInfo(null);
         const value = await run(() => call("apply", {
           text: checkText,
-          reportId: report.reportId,
+          reportId: target.reportId,
           issueIds: auto ? undefined : ids,
           auto,
-        }));
-        if (!value) return;
+        }), { generation });
+        if (!value || generation !== checkGeneration.current) return;
         setFixedText(value.text);
         setAppliedInfo(value);
         setNotice(`已应用 ${value.applied?.length ?? 0} 处；去掉标点后文本一致：${value.invariant?.ok ? "是" : "否"}`);
@@ -356,8 +405,25 @@ window.__ModuleLoader__.load({
 
       async function saveSettings() {
         if (!draft) return;
-        const value = await run(() => call("saveSettings", draft));
-        if (value) { setNotice("设置已保存。"); await refresh(); }
+        const { region, register, strictness, patternPack, keepEvidence, autoApplySafeHardRules, disabledRuleIds } = draft;
+        const value = await run(() => call("saveSettings", {
+          region, register, strictness, patternPack, keepEvidence, autoApplySafeHardRules, disabledRuleIds,
+        }));
+        if (value) {
+          resetCheck();
+          setModeOverride("");
+          setDraft(value.settings ?? draft);
+          setNotice("设置已保存。");
+          await refresh();
+        }
+      }
+
+      async function clearReportEvidence() {
+        if (!window.confirm("永久清除当前工作区已有体检报告中的证据和对话原文？保留统计与标点编辑。此操作不可撤销，不影响书稿、语料和指纹。")) return;
+        const value = await run(() => call("clearReportEvidence", { confirmed: true }));
+        if (!value) return;
+        resetCheck();
+        setNotice(`已清理 ${value.updated} 份体检报告，跳过 ${value.skipped} 份异常报告。`);
       }
 
       function toggleIssue(issueId) {
@@ -372,8 +438,9 @@ window.__ModuleLoader__.load({
 
       async function exportReportNow() {
         if (!report) return;
-        const value = await run(() => call("exportReport", { reportId: report.reportId }));
-        if (!value?.markdown) return;
+        const generation = checkGeneration.current;
+        const value = await run(() => call("exportReport", { reportId: report.reportId }), { generation });
+        if (!value?.markdown || generation !== checkGeneration.current) return;
         if (navigator.clipboard?.writeText) {
           try {
             await navigator.clipboard.writeText(value.markdown);
@@ -392,11 +459,16 @@ window.__ModuleLoader__.load({
         return h("div", null,
           h("div", { style: S.card },
             h("div", { style: { fontWeight: 600, marginBottom: 6 } }, "导入语料"),
+            h("select", { style: { ...S.input, width: "100%", marginBottom: 6 }, "aria-label": "导入目标",
+              value: selectedWork, disabled: busy, onChange: (event) => setSelectedWork(event.target.value) },
+              h("option", { value: "" }, "新建作品"),
+              (state?.works ?? []).map((work) => h("option", { key: work.workId, value: work.workId }, `追加到《${work.title}》`)),
+            ),
             h("textarea", { style: S.textarea, placeholder: "粘贴小说正文（短篇/片段）；默认只存统计与 ≤80 字证据。", value: pasteText, onChange: (event) => setPasteText(event.target.value) }),
             h("div", { style: { ...S.row, marginTop: 6 } },
               h("input", { style: { ...S.input, flex: "1 1 180px" }, placeholder: "工作区文件路径（TXT/MD/DOCX/EPUB）", value: importPath, onChange: (event) => setImportPath(event.target.value) }),
               h("input", { style: { ...S.input, flex: "0 0 120px" }, placeholder: "标题（可选）", value: importTitle, onChange: (event) => setImportTitle(event.target.value) }),
-              h("button", { style: S.primary, disabled: busy, onClick: importNow }, busy ? "处理中…" : "导入"),
+              h("button", { style: S.primary, disabled: busy, onClick: importNow }, busy ? "处理中…" : selectedWork ? "追加来源" : "导入"),
             ),
             h("div", { style: { ...S.muted, marginTop: 6 } }, "正文不会落盘；只保存章节索引、统计、hash 和短证据。"),
           ),
@@ -409,10 +481,16 @@ window.__ModuleLoader__.load({
               h("span", { style: S.chip() }, `${work.sourceIds?.length ?? 0} 个来源`),
             ),
             h("div", { style: { ...S.row, marginTop: 6 } },
-              h("button", { style: S.button, onClick: () => setSelectedWork(work.workId) }, selectedWork === work.workId ? "已选中" : "选中"),
+              h("button", { style: S.button, onClick: () => setExpandedWork(expandedWork === work.workId ? "" : work.workId) },
+                expandedWork === work.workId ? "收起来源" : "查看来源"),
               h("button", { style: S.button, onClick: () => buildProfile() }, "用全部语料建指纹"),
               h("button", { style: S.button, onClick: () => deleteWork(work) }, "删除"),
             ),
+            expandedWork === work.workId ? sources.filter((source) => work.sourceIds?.includes(source.sourceId)).map((source) =>
+              h("div", { key: source.sourceId, style: { ...S.row, marginTop: 6 } },
+                h("span", { style: { ...S.muted, flex: 1 } }, `${source.title} · ${source.format} · ${source.chars} 字 · ${source.chapterCount} 章`),
+                h("button", { style: S.button, disabled: busy, onClick: () => removeSource(work, source) }, "移除来源"),
+              )) : null,
           )),
           !state?.works?.length ? h("div", { style: S.muted }, "还没有语料。先导入一本你喜欢的书，或直接在体检页用预设。") : null,
         );
@@ -477,7 +555,7 @@ window.__ModuleLoader__.load({
         const tone = issue.severity === "error" ? "error" : issue.severity === "warning" ? "warning" : "muted";
         return h("div", { key: issue.issueId, style: S.issue(selectedIssues.includes(issue.issueId)) },
           h("div", { style: S.row },
-            h("input", { type: "checkbox", checked: selectedIssues.includes(issue.issueId), onChange: () => toggleIssue(issue.issueId) }),
+            h("input", { type: "checkbox", disabled: !issue.edits?.length, checked: selectedIssues.includes(issue.issueId), onChange: () => toggleIssue(issue.issueId) }),
             h("span", { style: S.chip(tone) }, SEVERITY_LABEL[issue.severity] || issue.severity),
             h("span", { style: S.chip() }, LAYER_LABEL[issue.layer] || issue.layer),
             h("span", { style: { ...S.muted, marginLeft: "auto" } }, issue.ruleId),
@@ -486,7 +564,7 @@ window.__ModuleLoader__.load({
           h("div", { style: { ...S.muted, marginTop: 2 } }, issue.explanation),
           issue.evidence?.quote ? h("div", { style: { ...S.muted, marginTop: 3, fontStyle: "italic" } }, `“${issue.evidence.quote}”`) : null,
           selectedProfile ? h("div", { style: { ...S.row, marginTop: 5 } },
-            h("button", { style: S.button, onClick: () => lockRule(issue) }, "锁定此类（不再提示）"),
+            issue.layer !== "hard" ? h("button", { style: S.button, onClick: () => lockRule(issue) }, "锁定此类（不再提示）") : null,
             h("button", { style: S.button, onClick: () => { call("feedback", { action: "ignore", ruleId: issue.ruleId, issueId: issue.issueId }).then(refresh).catch(() => undefined); } }, "忽略"),
           ) : null,
         );
@@ -495,16 +573,16 @@ window.__ModuleLoader__.load({
       function renderCheck() {
         return h("div", null,
           h("div", { style: S.card },
-            h("textarea", { style: S.textarea, placeholder: "粘贴待检文本（建议一章）；正文只留在本页内存。", value: checkText, onChange: (event) => setCheckText(event.target.value) }),
+            h("textarea", { style: S.textarea, placeholder: "粘贴待检文本（建议一章）", value: checkText, onChange: (event) => changeInput(setCheckText, event.target.value) }),
             h("div", { style: { ...S.row, marginTop: 6 } },
-              h("input", { style: { ...S.input, flex: "1 1 170px" }, placeholder: "或工作区文件路径（只报告）", value: checkPath, onChange: (event) => setCheckPath(event.target.value) }),
-              h("select", { style: { ...S.input, flex: "0 0 118px" }, value: mode, onChange: (event) => setMode(event.target.value) },
+              h("input", { style: { ...S.input, flex: "1 1 170px" }, placeholder: "或工作区文件路径（只报告）", value: checkPath, onChange: (event) => changeInput(setCheckPath, event.target.value) }),
+              h("select", { style: { ...S.input, flex: "0 0 118px" }, value: mode, onChange: (event) => changeInput(setModeOverride, event.target.value) },
                 h("option", { value: "conservative" }, "只硬错误"),
                 h("option", { value: "balanced" }, "标准"),
                 h("option", { value: "strict" }, "严格"),
               ),
-              h("button", { style: S.primary, disabled: busy, onClick: checkNow }, busy ? "检查中…" : "开始体检"),
-              h("button", { style: S.button, disabled: busy, onClick: checkBatchNow }, "整本体检"),
+              h("button", { style: S.primary, disabled: busy, onClick: () => checkNow() }, busy ? "检查中…" : "开始体检"),
+              h("button", { style: S.button, disabled: busy, onClick: () => checkNow(true) }, "整本体检"),
             ),
             h("div", { style: { ...S.muted, marginTop: 5 } }, `目标：${activeProfile?.name ?? "未使用指纹（按地域/文体预设）"}；只改标点，不改字词。`),
           ),
@@ -535,7 +613,7 @@ window.__ModuleLoader__.load({
               h("button", { style: S.button, disabled: busy, onClick: () => applySelected(true) }, "自动修硬错误"),
               h("button", { style: S.button, disabled: busy, onClick: exportReportNow }, "导出报告"),
             ),
-            !checkText.trim() ? h("div", { style: { ...S.muted, marginTop: 5 } }, "路径体检只报告；要应用请把同一段文本粘贴到上方。") : null,
+            !checkText.trim() ? h("div", { style: { ...S.muted, marginTop: 5 } }, "路径体检只报告。要应用修改，请粘贴正文后重新体检。") : null,
           ) : null,
           fixedText ? h("div", { style: { ...S.card, marginTop: 8, background: "#eef7f2" } },
             h("div", { style: S.row },
@@ -614,7 +692,7 @@ window.__ModuleLoader__.load({
           ),
           h("div", { style: { ...S.card, marginTop: 8 } },
             h("div", { style: { fontWeight: 600, marginBottom: 6 } }, "严格度"),
-            h("select", { style: S.input, value: draft.strictness, onChange: (event) => update({ strictness: event.target.value }) },
+            h("select", { style: S.input, "aria-label": "默认严格度", value: draft.strictness, onChange: (event) => update({ strictness: event.target.value }) },
               h("option", { value: "conservative" }, "只硬错误"),
               h("option", { value: "balanced" }, "标准（推荐）"),
               h("option", { value: "strict" }, "严格"),
@@ -625,11 +703,11 @@ window.__ModuleLoader__.load({
             ),
             h("label", { style: { ...S.row, marginTop: 6 } },
               h("input", { type: "checkbox", checked: draft.keepEvidence === true, onChange: (event) => update({ keepEvidence: event.target.checked }) }),
-              h("span", null, "保存 ≤80 字证据片段（关闭后只留统计）"),
+              h("span", null, "保存不超过 80 字的证据片段（仅影响今后生成的数据）"),
             ),
             h("label", { style: { ...S.row, marginTop: 6 } },
               h("input", { type: "checkbox", checked: draft.autoApplySafeHardRules === true, onChange: (event) => update({ autoApplySafeHardRules: event.target.checked }) }),
-              h("span", null, "允许自动应用无歧义硬错误（仍会先预览）"),
+              h("span", null, "粘贴单章体检后自动预览硬错误修复（不写书稿）"),
             ),
           ),
           h("div", { style: { ...S.card, marginTop: 8 } },
@@ -646,6 +724,7 @@ window.__ModuleLoader__.load({
             h("div", { style: { fontWeight: 600 } }, "数据"),
             h("div", { style: { ...S.muted, marginTop: 4 } }, state?.settings ? `目录：.dsh-novel-punctuation/` : ""),
             h("div", { style: { ...S.muted, marginTop: 4 } }, "删除作品会删来源/证据；指纹需手动删除。所有数据只在本机。"),
+            h("button", { style: { ...S.button, marginTop: 6 }, onClick: clearReportEvidence, disabled: busy }, "清除历史体检报告中的原文片段"),
           ),
           h("div", { style: { ...S.row, marginTop: 8 } },
             h("button", { style: S.primary, onClick: saveSettings, disabled: busy }, "保存设置"),
