@@ -4,9 +4,20 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { DESCRIPTORS } from "../lib/remote-contract.js";
+import { PACKAGE_VERSION } from "../lib/schema.mjs";
 import { tools } from "../index.js";
 
 const root = path.dirname(fileURLToPath(new URL("../package.json", import.meta.url)));
+
+test("package, lockfile, service and panel advertise the same version", async () => {
+  const read = (file) => fs.readFile(path.join(root, file), "utf8");
+  const { version } = JSON.parse(await read("package.json"));
+  const lock = JSON.parse(await read("package-lock.json"));
+  assert.equal(lock.version, version);
+  assert.equal(lock.packages[""].version, version);
+  assert.equal(PACKAGE_VERSION, version);
+  assert.equal((await read("client.js")).match(/const VERSION = "([^"]+)"/)?.[1], version);
+});
 
 test("Host tool names are the six promised tools", () => {
   const names = tools.map((tool) => tool.name).sort();

@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "标点",
-    "description": "从真实小说语料学标点指纹：写前给 brief、写后只改标点不改字词；右栏语料/指纹/体检/学习/设置五页。只写 .dsh-novel-punctuation/，不写正文、不碰其他插件。"
+    "description": "学习标点指纹，对照定稿与续写，逐章复核并撤销标点修改。只写 .dsh-novel-punctuation/，不改书稿。"
   },
   "name": "标点",
   "description": "标点指纹 + 只动标点的安全修补；不是标点规范大全，不判 AI。"

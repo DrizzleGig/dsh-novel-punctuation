@@ -95,6 +95,8 @@ try {
   const paste = (value) => step(() => change("textarea", value));
   const preview = () => container.querySelector("textarea[readonly]")?.value;
   await step(() => root.render(React.createElement(Panel, { sessionId: "test", remote })));
+  assert.ok(container.querySelector('textarea[aria-label="待检正文"]'));
+  await click("语料");
   const target = 'select[aria-label="导入目标"]';
   const enterSource = async (name) => {
     await paste(name + "的独立文本。");
@@ -154,9 +156,11 @@ try {
   await click("开始体检");
   assert.equal(checkedModes.at(-1), "balanced");
   assert.equal(preview(), "自动，预览。");
+  await click("工作区文件");
   await step(() => change("input[placeholder*=工作区]", "章节.txt"));
   assert.equal(preview(), undefined);
-  await step(() => change("input[placeholder*=工作区]", ""));
+  await click("粘贴正文");
+  assert.equal(container.querySelector("textarea").value, "自动,预览。");
   for (const method of ["check", "apply", "checkBatch"]) {
     await paste("旧稿,内容。");
     let resolve;

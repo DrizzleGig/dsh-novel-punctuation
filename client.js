@@ -2,7 +2,9 @@ window.__ModuleLoader__.load({
   id: "dsh-novel-punctuation",
   factory(require) {
     const React = require("react");
-    const h = React.createElement;
+    // DSH may mount a slot inside a form. No panel action should submit it.
+    const h = (tag, props, ...children) => React.createElement(tag,
+      tag === "button" ? { type: "button", ...props } : props, ...children);
 
     /* remote contract mirrors lib/remote-contract.js */
     const scalar = (validate) => ({
@@ -42,6 +44,10 @@ window.__ModuleLoader__.load({
         invoke("exportProfile", [param("options", obj)]),
         invoke("importProfile", [param("options", obj)]),
         invoke("checkBatch", [param("options", obj)]),
+        invoke("reviewChapter", [param("options", obj)]),
+        invoke("saveSample", [param("options", obj)]),
+        invoke("deleteSample", [param("options", obj)]),
+        invoke("compareDraft", [param("options", obj)]),
         invoke("brief", [param("options", obj)]),
         invoke("check", [param("options", obj)]),
         invoke("apply", [param("options", obj)]),
@@ -57,11 +63,25 @@ window.__ModuleLoader__.load({
       ],
     };
 
-    const VERSION = "0.2.4";
+    const VERSION = "0.3.0";
+    const DRAFT_HINT = "收起右栏可保留输入，关闭标签会清空。";
+    const SAMPLE_KINDS = { book: "整段（分对白和叙述）", role: "角色对白", dialogue: "对白", narration: "叙述", thought: "心理描写" };
+    const METRICS = {
+      commaPerK: "逗号", periodPerK: "句号", enumerationPerK: "顿号", semicolonPerK: "分号",
+      colonPerK: "冒号", questionPerK: "问号", exclaimPerK: "叹号", ellipsisPerK: "省略号",
+      dashPerK: "破折号", quoteOpenPerK: "开引号", parenPerK: "左括号", bookPerK: "左书名号",
+      halfwidthPerK: "半角标点", semicolonDialoguePerK: "对话分号", semicolonNarrationPerK: "叙述分号",
+      punctEntropy: "标点多样性", sentenceLengthMedian: "句长中位数", sentenceLengthCV: "句长变异系数",
+      commaClauseMedian: "分句长度中位数", commaClauseMad: "分句长度离散度", paragraphLengthMedian: "段长中位数",
+      oneLineParagraphRatio: "单句段占比", dialogueCharRatio: "对话字数占比", dialogueTurnRatio: "对话轮次与段落比",
+      quoteStyle: "引号类型", ellipsisForm: "省略号形态", dashForm: "破折号形态", stacking: "叠用",
+      colonType: "冒号类型", tagPosition: "提示语位置", tagPunct: "提示语标点", insideQuoteFinal: "引语末尾", markBigrams: "常见标点组合",
+    };
     const TABS = [
+      ["check", "体检"],
       ["corpus", "语料"],
       ["profile", "指纹"],
-      ["check", "体检"],
+      ["contrast", "对照"],
       ["learn", "学习"],
       ["settings", "设置"],
     ];
@@ -76,57 +96,96 @@ window.__ModuleLoader__.load({
     const SEVERITY_LABEL = { error: "错误", warning: "警告", info: "提示" };
     const QUALITY_LABEL = { insufficient: "样本偏少", provisional: "初步", usable: "可用", strong: "充足" };
 
+    const accent = "var(--np-accent)";
+    const line = "1px solid var(--np-line)";
+    const surface = "var(--dsw-alias-bg-l1,#fff)";
+    const field = {
+      width: "100%", minWidth: 0, padding: "7px 9px", borderRadius: 8, border: line,
+      background: surface, color: "inherit", fontSize: 13, lineHeight: 1.55,
+    };
+    const button = {
+      display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 5, minHeight: 32,
+      border: line, background: surface, color: "inherit", borderRadius: 8, padding: "5px 10px",
+      fontSize: 12, fontWeight: 500, lineHeight: 1.5,
+    };
     const S = {
       page: {
-        height: "100%", overflow: "auto", padding: "12px 12px 28px", boxSizing: "border-box",
-        fontSize: 13, lineHeight: 1.55, color: "var(--dsw-alias-label-primary,#1f2328)",
-        background: "var(--dsw-alias-bg-l1,#fff)",
+        height: "100%", minHeight: 0, minWidth: 0, display: "flex", flexDirection: "column",
+        fontSize: 13, lineHeight: 1.55, color: "var(--dsw-alias-label-primary,#202c2b)", background: surface,
       },
-      header: { display: "flex", alignItems: "center", gap: 8, marginBottom: 4 },
-      title: { margin: 0, fontSize: 16, fontWeight: 600 },
-      sub: { fontSize: 12, opacity: 0.68, margin: "0 0 10px" },
+      header: { display: "flex", alignItems: "center", gap: 8, padding: "12px 12px 8px" },
+      title: { margin: 0, fontSize: 16, fontWeight: 650, flexShrink: 0 },
       row: { display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" },
-      input: {
-        width: "100%", boxSizing: "border-box", padding: "6px 8px", borderRadius: 7,
-        border: "1px solid var(--dsw-alias-border-l1,#dedede)", background: "var(--dsw-alias-bg-l1,#fff)",
-        color: "inherit", fontSize: 12, outline: "none",
-      },
-      textarea: {
-        width: "100%", boxSizing: "border-box", minHeight: 110, padding: "7px 8px", borderRadius: 8,
-        border: "1px solid var(--dsw-alias-border-l1,#dedede)", background: "var(--dsw-alias-bg-l1,#fff)",
-        color: "inherit", fontSize: 12, lineHeight: 1.6, resize: "vertical", outline: "none",
-      },
-      button: {
-        border: "1px solid var(--dsw-alias-border-l1,#dedede)", background: "var(--dsw-alias-bg-l1,#fff)",
-        color: "inherit", borderRadius: 7, padding: "4px 9px", cursor: "pointer", fontSize: 12,
-      },
-      primary: {
-        border: "1px solid transparent", background: "var(--dsw-alias-brand-primary,#2f6f5e)", color: "#fff",
-        borderRadius: 7, padding: "5px 11px", cursor: "pointer", fontSize: 12,
-      },
-      tab: (active) => ({
-        border: "1px solid " + (active ? "var(--dsw-alias-brand-primary,#2f6f5e)" : "var(--dsw-alias-border-l1,#dedede)"),
-        background: active ? "var(--dsw-alias-brand-primary,#2f6f5e)" : "var(--dsw-alias-bg-l1,#fff)",
-        color: active ? "#fff" : "inherit", borderRadius: 999, padding: "3px 10px", cursor: "pointer", fontSize: 12,
-      }),
-      card: {
-        border: "1px solid var(--dsw-alias-border-l1,#e4e4e4)", borderRadius: 10, padding: 10,
-        marginBottom: 8, background: "var(--dsw-alias-bg-l2,#fafafa)",
-      },
+      input: field,
+      textarea: { ...field, display: "block", minHeight: 116, lineHeight: 1.75, resize: "vertical", fontSize: 14 },
+      button,
+      primary: { ...button, background: "#186956", color: "#fff", borderColor: "transparent", fontWeight: 600 },
+      quiet: { ...button, background: "transparent", borderColor: "transparent", padding: "4px 6px", color: accent },
+      tab: (active) => ({ ...button, background: active ? "var(--np-soft)" : "transparent",
+        borderColor: "transparent", fontWeight: active ? 650 : 400, color: active ? accent : "inherit", padding: "4px 6px" }),
+      card: { border: line, borderRadius: 12, padding: 12, marginBottom: 10, background: surface },
       chip: (tone = "muted") => ({
-        display: "inline-block", borderRadius: 999, padding: "1px 7px", fontSize: 11,
-        background: tone === "error" ? "#fdecea" : tone === "warning" ? "#fff4e5" : tone === "ok" ? "#e8f5e9" : "var(--dsw-alias-bg-l2,#f0f0f0)",
-        color: tone === "error" ? "#a02a1f" : tone === "warning" ? "#8a5300" : tone === "ok" ? "#1f6b3a" : "inherit",
-        border: "1px solid rgba(0,0,0,.06)",
+        display: "inline-block", borderRadius: 5, padding: "2px 6px", fontSize: 11, fontWeight: 500,
+        background: tone === "error" ? "#fbe9e7" : tone === "warning" ? "#fff1d6" : tone === "ok" ? "#ddf3e9" : "var(--np-subtle)",
+        color: tone === "error" ? "#9d342b" : tone === "warning" ? "#844607" : tone === "ok" ? "#145943" : "inherit",
       }),
-      error: { color: "#a02a1f", background: "#fdecea", borderRadius: 8, padding: "6px 8px", margin: "8px 0", fontSize: 12 },
-      notice: { color: "#1f6b3a", background: "#e8f5e9", borderRadius: 8, padding: "6px 8px", margin: "8px 0", fontSize: 12 },
-      muted: { fontSize: 11, opacity: 0.66 },
+      error: { color: "#91281e", background: "#fdecea", padding: "7px 12px", fontSize: 12 },
+      notice: { color: accent, background: "var(--np-soft)", padding: "7px 12px", fontSize: 12 },
+      muted: { fontSize: 12, color: "var(--np-muted)" },
       issue: (selected) => ({
-        border: "1px solid " + (selected ? "var(--dsw-alias-brand-primary,#2f6f5e)" : "var(--dsw-alias-border-l1,#e4e4e4)"),
-        borderRadius: 9, padding: 9, marginBottom: 7, background: selected ? "rgba(47,111,94,.06)" : "var(--dsw-alias-bg-l1,#fff)",
+        border: selected ? "1px solid " + accent : line, borderRadius: 10, padding: 10,
+        marginBottom: 8, background: selected ? "var(--np-soft)" : surface,
       }),
     };
+
+    const panelCss = `
+      .np-panel {
+        --np-muted:color-mix(in srgb,currentColor 73%,var(--dsw-alias-bg-l1,#fff));
+        --np-accent:color-mix(in srgb,#199779 55%,currentColor);
+        --np-soft:color-mix(in srgb,#199779 10%,var(--dsw-alias-bg-l1,#fff));
+        --np-subtle:color-mix(in srgb,currentColor 5%,var(--dsw-alias-bg-l1,#fff));
+        --np-line:color-mix(in srgb,currentColor 15%,var(--dsw-alias-bg-l1,#fff));
+        overflow-wrap:anywhere; font-variant-numeric:tabular-nums;
+      }
+      .np-panel,.np-panel * {box-sizing:border-box}
+      .np-panel :where(div,span,input,select,button,label) {min-width:0;max-width:100%}
+      .np-panel :is(input,textarea,button,select) {font-family:inherit}
+      .np-panel :is(button,select,summary,input[type=checkbox]),.np-panel label:has(input:enabled) {cursor:pointer}
+      .np-panel :is(button,input,select):disabled {cursor:not-allowed;opacity:.51}
+      .np-panel input[type=checkbox] {width:16px;height:16px;margin:0;accent-color:#186956;flex-shrink:0}
+      .np-panel label {min-height:30px}
+      .np-panel label>span {flex:1}
+      .np-panel button:enabled:hover {box-shadow:inset 0 0 0 40px #719d8e25}
+      .np-panel button:enabled:active {transform:translateY(1px)}
+      .np-panel :focus-visible {outline:2px solid #329a80;outline-offset:2px}
+      .np-panel [role=tab] {display:flex;align-items:center;justify-content:center;border:none;
+        background:transparent;color:inherit;font-size:13px;line-height:20px;padding:7px 0;border-bottom:2px solid transparent}
+      .np-panel [role=tab][aria-selected=true] {border-color:var(--np-accent);color:var(--np-accent);font-weight:650}
+      .np-panel summary {padding:5px 0;color:var(--np-accent)}
+      .np-panel :is(textarea,input,select) {user-select:text}
+      .np-panel .np-scroll {min-height:0;overflow:auto;overscroll-behavior:contain;padding:12px 12px 24px;scroll-padding:12px}
+      .np-panel .np-actions {display:grid;grid-template-columns:1.4fr 1fr;gap:7px;margin-top:10px}
+      .np-panel .np-actions button {font-size:13px!important;min-height:36px!important;padding-inline:4px!important}
+      .np-panel .np-tools {position:sticky;bottom:-24px;background:var(--dsw-alias-bg-l1,#fff);
+        padding:9px 0 12px;border-top:1px solid var(--np-line);margin-bottom:-24px;z-index:1}
+      .np-panel .np-log {max-height:22%;overflow:auto;flex-shrink:0}
+      .np-panel .np-scroll:has(.np-tools) {scroll-padding-bottom:116px}
+    `;
+
+    function mark(size) {
+      return h("svg", { viewBox: "0 0 32 32", width: size, height: size, "aria-hidden": true, style: { flexShrink: 0 } },
+        h("rect", { width: 32, height: 32, rx: 9, fill: "#186956" }),
+        h("path", { fill: "#fff", d: "M10 8a5 5 0 0 1 5 5c0 4-3 8-8 11l-1.4-2c2-1.4 4-3 4.6-4.3A4.9 4.9 0 1 1 10 8" }),
+        h("circle", { cx: 20, cy: 21, r: 1.8, fill: "#fff" }),
+        h("circle", { cx: 25, cy: 21, r: 1.8, fill: "#fff" }),
+        h("circle", { cx: 20, cy: 15, r: 1.8, fill: "#f8be65" }));
+    }
+
+    function icon(d) {
+      return h("svg", { viewBox: "0 0 24 24", width: 16, height: 16, "aria-hidden": true,
+        fill: "none", stroke: "currentColor", strokeWidth: 1.8, strokeLinecap: "round", strokeLinejoin: "round" },
+        h("path", { d }));
+    }
 
     function unwrap(value) {
       if (value && value.ok === false) {
@@ -139,6 +198,13 @@ window.__ModuleLoader__.load({
     function fmt(value) {
       return typeof value === "number" ? (Math.round(value * 100) / 100).toString() : String(value ?? "");
     }
+    function metricValue(key, value) {
+      if (key === "quoteStyle") return ({ curly: "弯引号", corner: "直角引号", "curly-single": "单弯引号",
+        "corner-double": "双直角引号", "ascii-double": "半角双引号" })[value] || value || "—";
+      if (key === "tagPosition") return ({ before: "前置", middle: "中间", after: "后置" })[value] || value || "—";
+      if (key.endsWith("Ratio") && typeof value === "number") return fmt(value * 100) + "%";
+      return fmt(value) || "—";
+    }
     function time(value) {
       if (!value) return "";
       try { return new Date(value).toLocaleString(); } catch { return String(value); }
@@ -150,8 +216,28 @@ window.__ModuleLoader__.load({
 
     function SessionPanel({ sessionId, remote }) {
       const [state, setState] = React.useState(null);
-      const [tab, setTab] = React.useState("corpus");
-      const [busy, setBusy] = React.useState(false);
+      const [tab, setTab] = React.useState("check");
+      const scroll = React.useRef(null);
+      const draftArea = React.useRef(null);
+      const resultBox = React.useRef(null);
+      const previewBox = React.useRef(null);
+      const [brief, setBrief] = React.useState("");
+      const [ignored, setIgnored] = React.useState([]);
+      const [checkFile, setCheckFile] = React.useState(false);
+      const [importFile, setImportFile] = React.useState(false);
+      const [profileName, setProfileName] = React.useState("");
+      const [sampleId, setSampleId] = React.useState("");
+      const [sampleKind, setSampleKind] = React.useState("book");
+      const [sampleName, setSampleName] = React.useState("");
+      const [reference, setReference] = React.useState("");
+      const [addition, setAddition] = React.useState("");
+      const [continuation, setContinuation] = React.useState("");
+      const [contrast, setContrast] = React.useState(null);
+      const sample = state?.samples?.find((s) => s.id === sampleId);
+      const continuationArea = React.useRef(null);
+      const contrastResults = React.useRef(null);
+      const [pending, setPending] = React.useState(0);
+      const busy = pending > 0;
       const [error, setError] = React.useState("");
       const [notice, setNotice] = React.useState("");
       const [selectedWork, setSelectedWork] = React.useState("");
@@ -168,6 +254,10 @@ window.__ModuleLoader__.load({
       const [compareRows, setCompareRows] = React.useState(null);
       const [importJson, setImportJson] = React.useState("");
       const [batchResult, setBatchResult] = React.useState(null);
+      const [chapterReview, setChapterReview] = React.useState(null);
+      const reviews = React.useRef(new Map());
+      const listScroll = React.useRef(0);
+      const [previewGroup, setPreviewGroup] = React.useState([]);
       const [batchPage, setBatchPage] = React.useState(0);
       const [onlyProblems, setOnlyProblems] = React.useState(false);
       const [pasteText, setPasteText] = React.useState("");
@@ -175,6 +265,8 @@ window.__ModuleLoader__.load({
       const [importTitle, setImportTitle] = React.useState("");
       const [checkText, setCheckText] = React.useState("");
       const [checkPath, setCheckPath] = React.useState("");
+      const reviewText = chapterReview?.text ?? checkText;
+      const fileOnly = checkFile && !chapterReview;
       const [modeOverride, setModeOverride] = React.useState("");
       const mode = modeOverride || state?.settings?.strictness || "balanced";
       const checkGeneration = React.useRef(0);
@@ -195,14 +287,14 @@ window.__ModuleLoader__.load({
       }, [remote, sessionId]);
 
       const run = React.useCallback(async (fn, options = {}) => {
-        setBusy(true); setError("");
+        setPending((n) => n + 1); setError("");
         if (options.clearNotice !== false) setNotice("");
         try { return await fn(); }
         catch (err) {
           if (options.generation == null || options.generation === checkGeneration.current) setError(err?.message || String(err));
           return null;
         }
-        finally { setBusy(false); }
+        finally { setPending((n) => n - 1); }
       }, []);
 
       const refresh = React.useCallback(async () => {
@@ -210,6 +302,9 @@ window.__ModuleLoader__.load({
         const value = await run(() => call("getState", null, true), { clearNotice: false });
         if (!value || ticket !== refreshVersion.current) return;
         setState(value);
+        setSampleId((id) => value.samples?.some((item) => item.id === id) ? id : "");
+        setCompareB((id) => value.profiles?.some((p) => p.profileId === id) ? id : "");
+        setCompareRows(null);
         setSelectedProfile((choice) => !choice || value.profiles?.some((p) => p.profileId === choice)
           ? choice : "@default");
         const existing = (current) => value.works?.some((work) => work.workId === current) ? current : "";
@@ -254,6 +349,10 @@ window.__ModuleLoader__.load({
         checkGeneration.current++;
         setReport(null);
         setBatchResult(null);
+        setChapterReview(null);
+        setPreviewGroup([]);
+        reviews.current.clear();
+        setIgnored([]);
         setBatchPage(0);
         setOnlyProblems(false);
         setIssues([]);
@@ -264,12 +363,82 @@ window.__ModuleLoader__.load({
       }, []);
 
       const policyKey = JSON.stringify([state?.settings?.region, state?.settings?.register, mode,
-        state?.settings?.patternPack, state?.settings?.disabledRuleIds, state?.settings?.keepEvidence]);
+        state?.settings?.patternPack, state?.settings?.disabledRuleIds, state?.settings?.keepEvidence,
+        state?.settings?.evidenceMaxCodePoints]);
       React.useEffect(() => {
         resetCheck();
+        setBrief("");
         setCompareRows(null);
+        setCompareB("");
         return () => { checkGeneration.current++; };
       }, [resetCheck, selectedProfile, profileMode, activeProfile?.revision, policyKey]);
+
+      function switchTab(next) {
+        if (next !== tab) {
+          setTab(next);
+          setError("");
+          setNotice("");
+        }
+        if (scroll.current) scroll.current.scrollTop = 0;
+      }
+
+      function changeComparison(setter, value) {
+        setContrast(null);
+        setNotice("");
+        setError("");
+        setter(value);
+      }
+
+      React.useEffect(() => {
+        setContrast(null);
+        setAddition("");
+      }, [sampleId, sample?.revision]);
+
+      function sendToComparison(field) {
+        const el = draftArea.current;
+        if (!el || fileOnly) return;
+        // Textarea selections use LF even for TXT files with CRLF. Keep raw chapter offsets for apply.
+        const part = el.selectionEnd > el.selectionStart ? el.value.slice(el.selectionStart, el.selectionEnd) : el.value;
+        if (!part.trim()) { setError("请先选择有文字的段落。"); return; }
+        const previous = field === "reference" ? reference : continuation;
+        if (previous && previous !== part && !window.confirm("替换对照页已有的" + (field === "reference" ? "定稿" : "续写") + "输入？")) return;
+        if (field === "reference") { setSampleId(""); setReference(part); }
+        else setContinuation(part);
+        setContrast(null);
+        switchTab("contrast");
+        setNotice((part === el.value ? "已带入全文" : "已带入选区") + "，请核对样本类型。");
+      }
+
+      async function learnSample() {
+        const value = await run(() => call("saveSample", sample
+          ? { id: sample.id, revision: sample.revision, kind: sample.kind, text: addition }
+          : { name: sampleName.trim(), kind: sampleKind, text: reference }));
+        if (!value) return;
+        setSampleId(value.id);
+        setSampleName("");
+        setAddition("");
+        setContrast(null);
+        setNotice(`已学习「${value.name}」 · ${value.chars} 字，共 ${value.revision} 份。`);
+        await refresh();
+      }
+
+      async function removeSample() {
+        if (!sample || !window.confirm(`删除「${sample.name}」的 ${sample.revision} 份样本统计？此操作不可撤销，原稿和作品指纹不变。`)) return;
+        const result = await run(() => call("deleteSample", { id: sample.id, revision: sample.revision, confirmed: true }));
+        if (result) { setSampleId(""); setContrast(null); setNotice("已删除样本。"); await refresh(); }
+      }
+
+      async function compareDraft() {
+        setContrast(null);
+        const result = await run(() => call("compareDraft", sample
+          ? { id: sample.id, revision: sample.revision, text: continuation }
+          : { reference, kind: sampleKind, text: continuation }));
+        if (result) setContrast(result);
+      }
+
+      React.useEffect(() => {
+        if (contrast) contrastResults.current?.scrollIntoView?.({ block: "start" });
+      }, [contrast]);
 
       function changeInput(setter, value) {
         resetCheck();
@@ -279,8 +448,8 @@ window.__ModuleLoader__.load({
       }
 
       async function importNow() {
-        const text = pasteText.trim();
-        const path = importPath.trim();
+        const text = importFile ? "" : pasteText.trim();
+        const path = importFile ? importPath.trim() : "";
         if (!text && !path) { setError("请粘贴正文或填写工作区文件路径。"); return; }
         const value = await run(() => call("importSource", {
           text: text || undefined,
@@ -290,7 +459,8 @@ window.__ModuleLoader__.load({
         }));
         if (!value) return;
         setNotice(`已导入《${value.title}》：${value.chars} 字 / ${value.chapters} 章；${value.warnings?.length ? value.warnings.join("；") : "无警告"}`);
-        setPasteText(""); setImportPath(""); setImportTitle("");
+        if (importFile) setImportPath(""); else setPasteText("");
+        setImportTitle("");
         setSelectedWork("");
         await refresh();
       }
@@ -301,10 +471,16 @@ window.__ModuleLoader__.load({
         if (value) { setNotice("已移除来源。"); await refresh(); }
       }
 
-      async function buildProfile() {
-        const value = await run(() => call("buildProfile", { name: importTitle.trim() || "我的标点指纹" }));
+      async function buildProfile(work) {
+        if (work && !work.sourceIds?.length) { setError("这本作品还没有来源。"); return; }
+        const value = await run(() => call("buildProfile", {
+          name: work ? work.title : profileName.trim() || "我的标点指纹",
+          sourceIds: work?.sourceIds,
+        }));
         if (!value) return;
-        setNotice(`已建立指纹：${value.profile.name}（${value.quality}）`);
+        switchTab("profile");
+        if (!work) setProfileName("");
+        setNotice(`已建立指纹「${value.profile.name}」 · ${QUALITY_LABEL[value.quality] || value.quality}`);
         setSelectedProfile(value.profile.profileId);
         await refresh();
       }
@@ -322,8 +498,8 @@ window.__ModuleLoader__.load({
       }
 
       async function checkNow(batch = false) {
-        const text = checkText.trim() ? checkText : "";
-        const path = checkPath.trim();
+        const text = checkFile || !checkText.trim() ? "" : checkText;
+        const path = checkFile ? checkPath.trim() : "";
         if (!text && !path) { setError("请粘贴待检文本或填写文件路径。"); return; }
         resetCheck();
         const generation = checkGeneration.current;
@@ -349,7 +525,8 @@ window.__ModuleLoader__.load({
       }
 
       async function compareNow() {
-        if (!selectedProfile || !compareB) { setError("选两个指纹再对比。"); return; }
+        if (!selectedProfile || !compareB || compareB === selectedProfile) { setError("选两个指纹再对比。"); return; }
+        setCompareRows(null);
         const value = await run(() => call("compareProfiles", { a: selectedProfile, b: compareB }));
         if (value) {
           setCompareRows(value.rows ?? []);
@@ -382,24 +559,66 @@ window.__ModuleLoader__.load({
         await refresh();
       }
 
-      async function applySelected(auto, target = report) {
-        if (!target) { setError("先做一次体检。"); return; }
-        if (!checkText.trim()) { setError("路径体检只报告；应用请在文本框粘贴同一段文本。"); return; }
-        const ids = auto ? [] : selectedIssues;
-        if (!auto && !ids.length) { setError("先勾选要应用的标点建议。"); return; }
+      function chapterSource(row) {
+        return { reportId: row.reportId, index: row.index, ...(checkFile ? { path: checkPath.trim() } : { text: checkText }) };
+      }
+
+      async function openChapter(row) {
         const generation = checkGeneration.current;
-        setFixedText("");
-        setAppliedInfo(null);
-        const value = await run(() => call("apply", {
-          text: checkText,
-          reportId: target.reportId,
-          issueIds: auto ? undefined : ids,
-          auto,
-        }), { generation });
+        listScroll.current = scroll.current?.scrollTop ?? 0;
+        const value = await run(() => call("reviewChapter", chapterSource(row)), { generation });
         if (!value || generation !== checkGeneration.current) return;
+        const previous = reviews.current.get(row.reportId);
+        invalidatePreview();
+        setChapterReview({ row, text: value.text });
+        setReport(value.report);
+        setIssues(value.report.issues);
+        setSelectedIssues(previous?.selected ?? []);
+        setIgnored(previous?.ignored ?? []);
+        setFilter("");
+        if (scroll.current) scroll.current.scrollTop = 0;
+      }
+
+      function backToBook() {
+        reviews.current.set(report.reportId, { selected: selectedIssues, ignored });
+        invalidatePreview();
+        setChapterReview(null);
+        setReport(null);
+        setIssues([]);
+        setSelectedIssues([]);
+        setIgnored([]);
+        setFilter("");
+      }
+
+      async function applySelected(auto, target = report, nextIds) {
+        if (!target) { setError("先做一次体检。"); return; }
+        if (fileOnly || !reviewText.trim()) { setError("请先载入本章或粘贴正文。"); return; }
+        // An explicit skip must survive a subsequent automatic preview.
+        const ids = auto ? target.issues.filter(canAutoFix).map((issue) => issue.issueId) : nextIds ?? selectedIssues;
+        if (nextIds && !ids.length) {
+          setSelectedIssues([]);
+          setFixedText(reviewText);
+          setAppliedInfo({ applied: [], appliedCount: 0, notApplied: target.summary.total,
+            truncated: target.truncated, omitted: target.omitted, invariant: { ok: true } });
+          setError(""); setNotice("");
+          return;
+        }
+        if (!ids.length) { setError("暂无可预览的标点建议。"); return; }
+        const generation = checkGeneration.current;
+        const value = await run(() => call("apply", {
+          text: reviewText,
+          chapterPath: checkFile && chapterReview ? checkPath.trim() : undefined,
+          reportId: target.reportId,
+          issueIds: auto && !ignored.length ? undefined : ids,
+          auto: auto && !ignored.length,
+        }), { generation });
+        if (generation !== checkGeneration.current) return;
+        if (!value) { discardPreview(); return; }
+        if (!nextIds) setPreviewGroup(value.appliedIssueIds);
+        setSelectedIssues(value.appliedIssueIds);
         setFixedText(value.text);
         setAppliedInfo(value);
-        setNotice(`已应用 ${value.appliedCount} 条建议，共改 ${value.applied.length} 处。`);
+        setNotice("");
       }
 
       async function lockRule(issue) {
@@ -458,15 +677,80 @@ window.__ModuleLoader__.load({
         }
       }
 
+      // Drop unverified output without clearing the validation error or the author's selections.
+      function discardPreview() {
+        checkGeneration.current++;
+        setPreviewGroup([]);
+        setFixedText("");
+        setAppliedInfo(null);
+      }
+
+      function invalidatePreview() {
+        discardPreview();
+        setNotice("");
+        setError("");
+      }
+
       function toggleIssue(issueId) {
+        invalidatePreview();
         setSelectedIssues((current) => current.includes(issueId) ? current.filter((id) => id !== issueId) : [...current, issueId]);
       }
 
-      function copyFixed() {
-        if (!fixedText) return;
-        if (navigator.clipboard?.writeText) navigator.clipboard.writeText(fixedText).then(() => setNotice("已复制到剪贴板。")).catch(() => setError("复制失败，请手动选择文本。"));
-        else setError("当前环境不支持剪贴板，请手动选择。");
+      async function ignoreOnce(issue) {
+        const generation = checkGeneration.current;
+        const value = await run(() => call("feedback", { action: "ignore", profileId: report.profileId,
+          ruleId: issue.ruleId, issueId: issue.issueId }), { generation });
+        if (!value || generation !== checkGeneration.current) return;
+        invalidatePreview();
+        setIgnored((ids) => [...ids, issue.issueId]);
+        setSelectedIssues((ids) => ids.filter((id) => id !== issue.issueId));
+        setNotice("本次预览将跳过这条建议，原报告保留。");
+        await refresh();
       }
+
+      function canAutoFix(issue) {
+        return issue.layer === "hard" && issue.fixability === "auto" && issue.edits?.length && !ignored.includes(issue.issueId);
+      }
+
+      async function copyText(text, what) {
+        if (!text) return;
+        setNotice("");
+        setError("");
+        try {
+          await navigator.clipboard.writeText(text);
+          setNotice(what + "已复制。");
+        } catch {
+          setError("无法访问剪贴板，请手动选中并复制。");
+        }
+      }
+
+      async function copyPreview() {
+        if (checkFile && chapterReview) {
+          const generation = checkGeneration.current;
+          const valid = await run(() => call("reviewChapter", chapterSource(chapterReview.row)), { generation });
+          if (generation !== checkGeneration.current) return;
+          if (!valid) { discardPreview(); return; }
+        }
+        return copyText(fixedText, "结果");
+      }
+
+      function locate({ startUtf16, endUtf16 }, el = draftArea.current) {
+        if (!el || (fileOnly && el === draftArea.current)) return;
+        el.focus({ preventScroll: true });
+        const offset = (index) => el === draftArea.current && chapterReview && reviewText.includes("\r")
+          ? reviewText.slice(0, index).replace(/\r\n/g, "\n").length : index;
+        el.setSelectionRange(offset(startUtf16), offset(endUtf16));
+        el.scrollIntoView?.({ block: "center" });
+      }
+
+      React.useEffect(() => {
+        if (fixedText) {
+          if (!previewBox.current?.querySelector("details[open]")) previewBox.current?.scrollIntoView?.({ block: "nearest" });
+        }
+        else if (batchResult && !chapterReview && reviews.current.size && scroll.current) {
+          scroll.current.scrollTop = listScroll.current;
+        } else if (!chapterReview && (report || batchResult)) resultBox.current?.scrollIntoView?.({ block: "nearest" });
+      }, [fixedText, report, batchResult, chapterReview]);
 
       async function exportReportNow() {
         if (!report) return;
@@ -485,7 +769,14 @@ window.__ModuleLoader__.load({
         }
       }
 
-      const filteredIssues = filter ? issues.filter((issue) => issue.layer === filter) : issues;
+      const filteredIssues = issues.filter((issue) => filter === "ignored" ? ignored.includes(issue.issueId)
+        : !ignored.includes(issue.issueId) && (!filter || issue.layer === filter));
+
+      function sourcePicker(file, change) {
+        return h("div", { style: { ...S.row, gap: 2, marginBottom: 8 }, role: "group", "aria-label": "输入来源" },
+          ["粘贴正文", "工作区文件"].map((label, i) => h("button", { key: label, style: S.tab(file === !!i),
+            "aria-pressed": file === !!i, onClick: () => { if (file !== !!i) change(!!i); } }, label)));
+      }
 
       function renderCorpus() {
         return h("div", null,
@@ -496,13 +787,19 @@ window.__ModuleLoader__.load({
               h("option", { value: "" }, "新建作品"),
               (state?.works ?? []).map((work) => h("option", { key: work.workId, value: work.workId }, `追加到《${work.title}》`)),
             ),
-            h("textarea", { style: S.textarea, placeholder: "粘贴小说正文（短篇/片段）；默认只存统计与 ≤80 字证据。", value: pasteText, onChange: (event) => setPasteText(event.target.value) }),
-            h("div", { style: { ...S.row, marginTop: 6 } },
-              h("input", { style: { ...S.input, flex: "1 1 180px" }, placeholder: "工作区文件路径（TXT/MD/DOCX/EPUB）", value: importPath, onChange: (event) => setImportPath(event.target.value) }),
-              h("input", { style: { ...S.input, flex: "0 0 120px" }, placeholder: "标题（可选）", value: importTitle, onChange: (event) => setImportTitle(event.target.value) }),
-              h("button", { style: S.primary, disabled: busy, onClick: importNow }, busy ? "处理中…" : selectedWork ? "追加来源" : "导入"),
+            sourcePicker(importFile, (value) => { setImportFile(value); setNotice(""); setError(""); }),
+            importFile ? h("input", { style: S.input, disabled: busy, "aria-label": "语料文件路径",
+              placeholder: "工作区路径（TXT / MD / DOCX / EPUB）", value: importPath, onChange: (event) => setImportPath(event.target.value) })
+            : h("textarea", { style: S.textarea, disabled: busy, "aria-label": "语料正文",
+              placeholder: "粘贴能代表你写法的片段", value: pasteText, onChange: (event) => setPasteText(event.target.value) }),
+            h("div", { style: { ...S.row, marginTop: 8 } },
+              h("input", { style: { ...S.input, flex: 1 }, disabled: busy, "aria-label": "语料标题", placeholder: "标题（可选）", value: importTitle, onChange: (event) => setImportTitle(event.target.value) }),
+              h("button", { style: S.primary, disabled: busy || !(importFile ? importPath : pasteText).trim(), onClick: importNow },
+                selectedWork ? "追加来源" : "导入"),
             ),
-            h("div", { style: { ...S.muted, marginTop: 6 } }, "正文不会落盘；只保存章节索引、统计、hash 和短证据。"),
+            h("div", { style: { ...S.muted, marginTop: 8 } }, state.settings.keepEvidence
+              ? "本地保存统计、索引和每条最多 80 字的证据。" : "证据已关闭。仅保存统计、摘要哈希和章节序号。",
+              pasteText ? DRAFT_HINT : null),
           ),
           h("div", { style: { fontWeight: 600, margin: "10px 0 6px" } }, `作品（${state?.works?.length ?? 0}）`),
           (state?.works ?? []).map((work) => h("div", { key: work.workId, style: S.card },
@@ -515,8 +812,8 @@ window.__ModuleLoader__.load({
             h("div", { style: { ...S.row, marginTop: 6 } },
               h("button", { style: S.button, onClick: () => setExpandedWork(expandedWork === work.workId ? "" : work.workId) },
                 expandedWork === work.workId ? "收起来源" : "查看来源"),
-              h("button", { style: S.button, onClick: () => buildProfile() }, "用全部语料建指纹"),
-              h("button", { style: S.button, onClick: () => deleteWork(work) }, "删除"),
+              h("button", { style: S.button, disabled: busy || !work.sourceIds?.length, onClick: () => buildProfile(work) }, "仅用本书建指纹"),
+              h("button", { style: { ...S.quiet, marginLeft: "auto", color: "inherit" }, disabled: busy, onClick: () => deleteWork(work) }, "删除"),
             ),
             expandedWork === work.workId ? sources.filter((source) => work.sourceIds?.includes(source.sourceId)).map((source) =>
               h("div", { key: source.sourceId, style: { ...S.row, marginTop: 6 } },
@@ -529,9 +826,9 @@ window.__ModuleLoader__.load({
       }
 
       function profilePicker() {
-        return h("select", { "aria-label": "体检指纹", style: { ...S.input, flex: 1 }, value: profileChoice,
-          onChange: (event) => setSelectedProfile(event.target.value) },
-          h("option", { value: "@default" }, "使用默认指纹" + (state.activeProfile ? " · " + state.activeProfile.name : "（尚未建立）")),
+        return h("select", { "aria-label": "体检指纹", style: { ...S.input, flex: 1 }, value: profileChoice, disabled: busy,
+          onChange: (event) => changeInput(setSelectedProfile, event.target.value) },
+          h("option", { value: "@default" }, state.activeProfile ? "默认 · " + state.activeProfile.name : "默认 · 地域与文体预设"),
           h("option", { value: "" }, "仅地域与文体预设"),
           state.profiles.map((p) => h("option", { key: p.profileId, value: p.profileId }, p.name + " · " + (QUALITY_LABEL[p.quality] || p.quality))),
         );
@@ -540,23 +837,34 @@ window.__ModuleLoader__.load({
       function renderProfile() {
         const detail = profileDetail;
         return h("div", null,
-          h("div", { style: S.row },
+          h("div", { style: S.card },
+            h("div", { style: { fontWeight: 650, marginBottom: 8 } }, "写前简报"),
             profilePicker(),
-            h("button", { style: S.primary, onClick: buildProfile, disabled: busy }, "新建指纹"),
-          ),
-          h("button", { style: S.button, disabled: busy, onClick: async () => {
-            const value = await run(() => call("brief", target));
-            if (value) setNotice(value.text);
-          } }, "生成写前简报"),
+            h("div", { style: { ...S.row, marginTop: 8 } },
+              h("button", { style: S.primary, disabled: busy, onClick: async () => {
+                const value = await run(() => call("brief", target));
+                if (value) setBrief(value.text);
+              } }, "生成写前简报"),
+              brief ? h("button", { style: S.button, onClick: () => copyText(brief, "简报") }, "复制简报") : null,
+              h("button", { style: S.quiet, onClick: () => switchTab("check") }, "去体检")),
+            brief ? h("div", { style: { whiteSpace: "pre-wrap", userSelect: "text", marginTop: 10, lineHeight: 1.75 } }, brief)
+              : h("div", { style: { ...S.muted, marginTop: 6 } }, "可复制给写作助手，包含标点偏好和样本说明。")),
+          state.works.length ? h("details", { style: S.card },
+            h("summary", null, "合并全部作品建立指纹"),
+            h("div", { style: { ...S.row, marginTop: 6 } },
+              h("input", { style: { ...S.input, flex: 1 }, disabled: busy, "aria-label": "新指纹名",
+                placeholder: "指纹名（可选）", value: profileName, onChange: (e) => setProfileName(e.target.value) }),
+              h("button", { style: S.button, disabled: busy, onClick: () => buildProfile() }, "用全部语料建指纹")))
+          : h("button", { style: S.quiet, onClick: () => switchTab("corpus") }, "导入语料，学习自己的写法"),
           activeProfile ? h("div", { style: { ...S.card, marginTop: 8 } },
             h("div", { style: S.row },
               h("div", { style: { fontWeight: 600, flex: 1 } }, activeProfile.name),
               h("span", { style: S.chip(activeProfile.quality === "strong" || activeProfile.quality === "usable" ? "ok" : "warning") }, QUALITY_LABEL[activeProfile.quality] || activeProfile.quality),
               h("span", { style: S.chip() }, `${activeProfile.eligibleCodePoints} 字`),
             ),
-            h("div", { style: { ...S.muted, marginTop: 4 } }, `revision ${activeProfile.revision} · ${activeProfile.chunkCount} 个章节块 · 更新 ${time(activeProfile.updatedAt)}`),
+            h("div", { style: { ...S.muted, marginTop: 4 } }, `版本 ${activeProfile.revision} · ${activeProfile.chunkCount} 个章节块 · 更新 ${time(activeProfile.updatedAt)}`),
             h("div", { style: { ...S.row, marginTop: 6 } },
-              h("button", { style: S.button, onClick: () => deleteProfile(activeProfile) }, "删除指纹"),
+              h("button", { style: S.button, disabled: busy, onClick: () => deleteProfile(activeProfile) }, "删除指纹"),
               activeProfile.statsVersion === 1 ? h("span", { style: S.muted }, "旧版按符号计数。重新导入并建指纹后可按次数比较。") : null,
             ),
             h("div", { style: { display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6, marginTop: 8 } },
@@ -573,43 +881,181 @@ window.__ModuleLoader__.load({
           h("div", { style: { ...S.card, marginTop: 8 } },
             h("div", { style: { fontWeight: 600, marginBottom: 4 } }, "对比与迁移"),
             activeProfile ? h("div", { style: S.row },
-              h("select", { style: { ...S.input, flex: 1 }, value: compareB, onChange: (event) => setCompareB(event.target.value) },
+              h("select", { style: { ...S.input, flex: 1 }, "aria-label": "对比指纹", disabled: busy, value: compareB, onChange: (event) => {
+                setCompareB(event.target.value); setCompareRows(null); setNotice("");
+              } },
                 h("option", { value: "" }, "选择另一个指纹"),
                 (state?.profiles ?? []).filter((profile) => profile.profileId !== selectedProfile).map((profile) => h("option", { key: profile.profileId, value: profile.profileId }, profile.name)),
               ),
               h("button", { style: S.button, disabled: busy || !compareB, onClick: compareNow }, "对比"),
-              h("button", { style: S.button, onClick: exportProfileNow }, "导出 JSON"),
+              h("button", { style: S.button, disabled: busy, onClick: exportProfileNow }, "导出 JSON"),
             ) : null,
-            compareRows ? h("div", { style: { marginTop: 6 } },
-              compareRows.slice(0, 12).map((row) => h("div", { key: row.key, style: { ...S.muted, marginTop: 2 } },
-                `${row.key}：${fmt(row.left)} → ${fmt(row.right)}${row.delta !== undefined ? `（${row.delta > 0 ? "+" : ""}${row.delta}）` : ""}`)),
+            activeProfile && compareB && compareRows ? h("div", { style: { marginTop: 8 } },
+              h("div", { style: S.muted }, `${activeProfile.name} → ${state.profiles.find((p) => p.profileId === compareB)?.name || "对比指纹"}`),
+              compareRows.map((row) => h("div", { key: row.key, style: { ...S.row, padding: "5px 0", borderBottom: line } },
+                h("span", { style: S.muted }, (METRICS[row.key] || row.key) + (row.key.endsWith("PerK") ? " / 千字" : "")),
+                h("span", { style: { marginLeft: "auto", color: row.left !== row.right ? accent : "inherit" } },
+                  metricValue(row.key, row.left), " → ", metricValue(row.key, row.right)))),
             ) : null,
             h("details", { style: { marginTop: 6 } },
               h("summary", { style: { cursor: "pointer", fontSize: 12 } }, "导入指纹 JSON（只含统计，不含原文）"),
-              h("textarea", { style: { ...S.textarea, minHeight: 80, marginTop: 5 }, placeholder: "粘贴导出的指纹 JSON", value: importJson, onChange: (event) => setImportJson(event.target.value) }),
+              h("textarea", { style: { ...S.textarea, minHeight: 80, marginTop: 5 }, disabled: busy, "aria-label": "指纹 JSON", placeholder: "粘贴导出的指纹 JSON", value: importJson, onChange: (event) => setImportJson(event.target.value) }),
               h("button", { style: { ...S.button, marginTop: 5 }, onClick: importProfileNow, disabled: busy || !importJson.trim() }, "导入"),
             ),
           ),
         );
       }
 
+      function evidenceText(issue) {
+        const quote = issue.evidence.quote;
+        if (fileOnly) return quote;
+        // Highlight only the exact supplied evidence. Never reconstruct a disabled or shortened quote.
+        const start = Math.max(0, issue.startUtf16 - 18);
+        const at = issue.startUtf16 - start;
+        const end = Math.min(quote.length, issue.endUtf16 - start);
+        if (at >= end || !reviewText.startsWith(quote, start)) return quote;
+        return h(React.Fragment, null, quote.slice(0, at),
+          h("mark", { style: { color: "#712e14", background: "#ffdb9d", borderRadius: 3, padding: "0 2px" } },
+            quote.slice(at, end)), quote.slice(end));
+      }
+
       function renderIssue(issue) {
         const tone = issue.severity === "error" ? "error" : issue.severity === "warning" ? "warning" : "muted";
-        return h("div", { key: issue.issueId, style: S.issue(selectedIssues.includes(issue.issueId)) },
-          h("div", { style: S.row },
-            h("input", { type: "checkbox", disabled: !issue.edits?.length, checked: selectedIssues.includes(issue.issueId), onChange: () => toggleIssue(issue.issueId) }),
-            h("span", { style: S.chip(tone) }, SEVERITY_LABEL[issue.severity] || issue.severity),
-            h("span", { style: S.chip() }, LAYER_LABEL[issue.layer] || issue.layer),
-            h("span", { style: { ...S.muted, marginLeft: "auto" } }, issue.ruleId),
-          ),
-          h("div", { style: { marginTop: 4 } }, `${issue.actual || "（空）"} → ${issue.suggestion || "保留"}`),
-          h("div", { style: { ...S.muted, marginTop: 2 } }, issue.explanation),
-          issue.evidence?.quote ? h("div", { style: { ...S.muted, marginTop: 3, fontStyle: "italic" } }, `“${issue.evidence.quote}”`) : null,
-          report?.profileId ? h("div", { style: { ...S.row, marginTop: 5 } },
-            issue.layer !== "hard" ? h("button", { style: S.button, onClick: () => lockRule(issue) }, "锁定此类（不再提示）") : null,
-            h("button", { style: S.button, onClick: () => { call("feedback", { action: "ignore", ruleId: issue.ruleId, issueId: issue.issueId }).then(refresh).catch(() => undefined); } }, "忽略"),
-          ) : null,
+        const checked = selectedIssues.includes(issue.issueId);
+        const skipped = ignored.includes(issue.issueId);
+        const editable = !fileOnly && !!issue.edits?.length && !skipped;
+        return h("div", { key: issue.issueId, style: S.issue(checked) },
+          h(editable ? "label" : "div", { style: { display: "block" } },
+            h("div", { style: S.row },
+              editable ? h("input", { type: "checkbox", "aria-label": "选择建议 " + issue.issueId,
+                disabled: busy, checked, onChange: () => toggleIssue(issue.issueId) }) : null,
+              h("span", { style: S.chip(tone) }, SEVERITY_LABEL[issue.severity] || issue.severity),
+              h("span", { style: S.muted }, LAYER_LABEL[issue.layer] || issue.layer),
+              h("span", { style: { ...S.muted, marginLeft: "auto" }, title: "按体检文本的 UTF-16 位置计数，从 1 开始" },
+                "位置 " + (issue.startUtf16 + 1) + " · " + issue.ruleId),
+            ),
+            h("div", { style: { marginTop: 5, fontSize: 15, fontWeight: 600 } },
+              issue.actual || "（空）", " → ", h("span", { style: { color: accent } }, issue.suggestion || "保留")),
+            h("div", { style: { ...S.muted, marginTop: 3 } }, issue.explanation)),
+          issue.evidence?.quote ? h("div", { style: { marginTop: 6, userSelect: "text", paddingLeft: 8, borderLeft: "2px solid var(--np-line)" } }, evidenceText(issue)) : null,
+          h("div", { style: { ...S.row, marginTop: 4 } },
+            !fileOnly ? h("button", { style: S.quiet, onClick: () => locate(issue) }, "定位原文") : null,
+            skipped ? h("button", { style: S.quiet, disabled: busy, onClick: () => {
+              invalidatePreview();
+              setIgnored(ignored.filter((id) => id !== issue.issueId));
+              if (ignored.length === 1) setFilter("");
+              setNotice("已恢复显示，之前的反馈记录保留。");
+            } }, "恢复显示")
+            : h("button", { style: S.quiet, disabled: busy, onClick: () => ignoreOnce(issue) }, "本次忽略"),
+            !skipped && report.profileId && issue.layer !== "hard" ? h("button", {
+              style: S.button, disabled: busy, onClick: () => lockRule(issue),
+            }, "锁定此类（不再提示）") : null),
         );
+      }
+
+      function renderChanges() {
+        function context(edit, after) {
+          const { startUtf16: start, endUtf16: end } = edit;
+          const left = Array.from(reviewText.slice(Math.max(0, start - 24), start)).slice(-9).join("");
+          const right = Array.from(reviewText.slice(end, end + 24)).slice(0, 9).join("");
+          return h("div", { style: { marginTop: 4, whiteSpace: "pre-wrap", userSelect: "text" } },
+            h("span", { style: S.muted }, after ? "改后　" : "原文　"), left,
+            h("mark", { style: { color: after ? "#145943" : "#91281e", background: after ? "#c6efde" : "#fde0dd",
+              padding: "0 3px", borderRadius: 3 } }, (after ? edit.after : edit.expectedBefore) || "∅"), right);
+        }
+        return h("details", { style: { marginTop: 6 } },
+          h("summary", null, `前后对照与撤销（${previewGroup.length}）`),
+          issues.filter((issue) => previewGroup.includes(issue.issueId)).map((issue) => {
+            const active = selectedIssues.includes(issue.issueId);
+            const next = active ? selectedIssues.filter((id) => id !== issue.issueId) : [...selectedIssues, issue.issueId];
+            return h("div", { key: issue.issueId, style: { borderTop: line, padding: "8px 0" } },
+              h("div", { style: S.row },
+                h("span", { style: { ...S.muted, flex: 1 } }, `位置 ${issue.startUtf16 + 1} · ${active ? "已应用" : "已撤销"}`),
+                h("button", { style: S.button, disabled: busy, onClick: () => applySelected(false, report, next) },
+                  active ? "撤销此条" : "恢复此条")),
+              issue.edits.map((edit) => h("div", { key: edit.editId }, context(edit, false),
+                active ? context(edit, true) : null)));
+          }));
+      }
+
+      function renderComparisonGroup(group) {
+        const { baseChars, draftChars, rows, label, sparse } = group;
+        const highlights = rows.filter((row) => row.notable).slice(0, 3);
+        function rowView(row) {
+          return h("div", { key: row.key, style: { borderTop: line, padding: "9px 0" } },
+            h("div", { style: S.row }, h("strong", { style: { flex: 1 } }, row.label),
+              h("span", null, `${row.base} → ${row.current}`),
+              h("span", { style: S.chip(row.notable ? "warning" : "muted") }, (row.delta > 0 ? "+" : "") + row.delta)),
+            h("div", { style: S.muted }, `次数 ${row.before} → ${row.after}`, row.notable ? " · " + row.hint : ""),
+            row.marks.length ? h("div", { style: S.row }, h("span", { style: S.muted }, "续写位置"),
+              row.marks.map((pos) => h("button", { key: pos.startUtf16, style: S.quiet,
+                title: "在续写中定位" + row.label, onClick: () => locate(pos, continuationArea.current) },
+              String(pos.startUtf16 + 1)))) : null);
+        }
+        return h("div", { key: group.key, style: S.card },
+          h("div", { style: S.row }, h("strong", null, label), h("span", { style: S.muted }, `定稿 ${baseChars} 字 → 续写 ${draftChars} 字`)),
+          !baseChars || !draftChars ? h("div", { style: S.muted }, "缺少可比较的段落，暂不判断。")
+          : h(React.Fragment, null,
+            sparse ? h("div", { style: S.muted }, "一侧不足 100 字，仅展示数据，不判断偏离。")
+              : !highlights.length ? h("div", { style: S.muted }, "没有达到提示条件的差异。") : null,
+            highlights.map(rowView),
+            h("details", null, h("summary", null, "其余标点与位置"),
+              rows.filter((row) => !highlights.includes(row)).map(rowView))));
+      }
+
+      function renderContrast() {
+        const kind = sample?.kind ?? sampleKind;
+        const help = {
+          role: "每次只放同一角色的台词。含中文引号时只统计引语，无引号时按所选纯台词统计。请手动确认说话人。",
+          dialogue: "有中文引号时只取引语。纯对白可直接粘贴。",
+          narration: "只统计中文引号外的叙述，请单独选出心理描写。",
+          thought: "请只放作者确认的心理描写，包括内心独白。不会自动猜测人物或段落。",
+          book: "自动分开中文引语和引号外的文字。心理描写、指定角色请另选范围。",
+        }[kind];
+        return h("div", null,
+          h("div", { style: S.card },
+            h("div", { style: { fontWeight: 650, marginBottom: 8 } }, "人工定稿"),
+            h("select", { style: S.input, "aria-label": "对照基准", disabled: busy, value: sampleId,
+              onChange: (e) => changeComparison(setSampleId, e.target.value) },
+              h("option", { value: "" }, "本次输入定稿"),
+              (state.samples ?? []).map((s) => h("option", { key: s.id, value: s.id }, s.name + " · " + SAMPLE_KINDS[s.kind]))),
+            !sample ? h("select", { style: { ...S.input, marginTop: 7 }, "aria-label": "样本类型", disabled: busy,
+              value: kind, onChange: (e) => changeComparison(setSampleKind, e.target.value) },
+              Object.entries(SAMPLE_KINDS).map(([id, label]) => h("option", { value: id, key: id }, label))) : null,
+            h("div", { style: { ...S.muted, margin: "7px 0" } }, help),
+            sample ? h(React.Fragment, null,
+              h("div", null, `${sample.chars} 字 · ${sample.revision} 份 · 跳过 ${sample.skipped} 个不确定段落`),
+              h("details", { key: sample.id }, h("summary", null, "查看标点习惯与简报"),
+                h("div", { style: { whiteSpace: "pre-wrap", userSelect: "text" } }, sample.brief),
+                h("button", { style: S.button, onClick: () => copyText(sample.brief, "样本简报") }, "复制样本简报")),
+              h("details", { key: "edit-" + sample.id }, h("summary", null, "追加或删除样本"),
+                h("textarea", { style: S.textarea, "aria-label": "追加样本正文", placeholder: "同一类型的新片段", value: addition,
+                  disabled: busy, onChange: (e) => setAddition(e.target.value) }),
+                h("div", { style: { ...S.row, marginTop: 6 } },
+                  h("button", { style: S.button, disabled: busy || !addition.trim(), onClick: learnSample }, "追加学习"),
+                  h("button", { style: S.quiet, disabled: busy, onClick: removeSample }, "删除样本"))))
+            : h(React.Fragment, null,
+              h("textarea", { style: S.textarea, disabled: busy, value: reference, "aria-label": "人工定稿",
+                placeholder: "粘贴已定稿的章节或选段", onChange: (e) => changeComparison(setReference, e.target.value) }),
+              h("details", null, h("summary", null, "保存为独立样本"),
+                h("div", { style: S.muted }, "仅存名称、统计和去重摘要。不会更改作品指纹。"),
+                h("div", { style: { ...S.row, marginTop: 6 } },
+                  h("input", { style: { ...S.input, flex: 1 }, "aria-label": "样本名称", placeholder: kind === "role" ? "书名 · 角色名" : "书名 · 场景",
+                    disabled: busy, value: sampleName, onChange: (e) => setSampleName(e.target.value) }),
+                  h("button", { style: S.button, disabled: busy || !sampleName.trim() || !reference.trim(), onClick: learnSample }, "保存样本"))))),
+          h("div", { style: S.card },
+            h("div", { style: { fontWeight: 650, marginBottom: 8 } }, "AI 续写"),
+            h("textarea", { style: S.textarea, ref: continuationArea, disabled: busy, value: continuation, "aria-label": "AI 续写",
+              placeholder: "粘贴相同类型的续写片段", onChange: (e) => changeComparison(setContinuation, e.target.value) }),
+            h("div", { style: { ...S.muted, margin: "7px 0" } }, "本地计算，临时对照不存稿、不写报告。"),
+            h("button", { style: { ...S.primary, width: "100%" }, onClick: compareDraft,
+              disabled: busy || !continuation.trim() || (!sample && !reference.trim()) }, "对照标点习惯")),
+          contrast ? h("div", { ref: contrastResults },
+            h("div", { style: { ...S.muted, marginBottom: 8 } },
+              `${contrast.referenceName} → AI 续写 · 每千字次数。定稿与续写分别跳过 ${contrast.skipped.join("、")} 个不确定段落。`,
+              h("details", null, h("summary", null, "如何看差异"),
+                "两边各满 100 字，某侧至少 3 次，每千字相差至少 1 次且达到定稿频率的 40% 才提示。各组优先展示差异最大的三项。位置最多显示前五处。仅供创作参考。")),
+            contrast.groups.map(renderComparisonGroup)) : null);
       }
 
       function renderCheck() {
@@ -618,33 +1064,64 @@ window.__ModuleLoader__.load({
         const chapters = (batchResult?.chapters ?? []).filter((chapter) => !onlyProblems || chapter.summary.total);
         const pageSize = 30;
         const first = batchPage * pageSize;
+        const hasInput = (checkFile ? checkPath : checkText).trim().length > 0;
+        const hiddenCount = selectedIssues.filter((id) => !filteredIssues.some((issue) => issue.issueId === id)).length;
         return h("div", null,
+          chapterReview ? h("div", { style: S.card },
+            h("div", { style: { ...S.row, marginBottom: 8 } },
+              h("button", { style: S.button, disabled: busy, onClick: backToBook }, "返回整本"),
+              h("strong", { style: { flex: 1 } }, chapterReview.row.title)),
+            h("textarea", { style: S.textarea, readOnly: true, ref: draftArea, "aria-label": "本章原文", value: reviewText }),
+            h("div", { style: S.muted }, "只预览本章。返回后保留勾选和忽略，原稿不变。",
+              checkFile ? batchResult.coordinates.description : "")) :
           h("div", { style: S.card },
-            h("textarea", { style: S.textarea, placeholder: "粘贴待检文本（建议一章）", value: checkText, onChange: (event) => changeInput(setCheckText, event.target.value) }),
-            h("div", { style: { ...S.row, marginTop: 6 } },
-              h("input", { style: { ...S.input, flex: "1 1 170px" }, placeholder: "或工作区文件路径（只报告）", value: checkPath, onChange: (event) => changeInput(setCheckPath, event.target.value) }),
-              h("select", { style: { ...S.input, flex: "0 0 118px" }, value: mode, onChange: (event) => changeInput(setModeOverride, event.target.value) },
+            h("div", { style: S.row },
+              sourcePicker(checkFile, (v) => changeInput(setCheckFile, v)),
+              !checkFile && !checkText ? h("button", { style: { ...S.quiet, marginLeft: "auto", marginBottom: 8 },
+                onClick: () => changeInput(setCheckText, "雨停了,巷子里还在滴水。\n她收起伞:“你也在等那班车吗?”") }, "填入示例") : null),
+            checkFile ? h("input", { style: S.input, "aria-label": "体检文件路径", placeholder: "工作区文件路径（TXT / MD / DOCX / EPUB）",
+              value: checkPath, onChange: (event) => changeInput(setCheckPath, event.target.value) })
+            : h("textarea", { ref: draftArea, style: S.textarea, "aria-label": "待检正文", placeholder: "粘贴一章或一段草稿，检查标点和对话格式",
+              value: checkText, onChange: (event) => changeInput(setCheckText, event.target.value) }),
+            h("div", { style: { ...S.muted, margin: "6px 0 10px" } },
+              checkFile ? "只读文件，生成报告。不会改写原文件。" : (hasInput ? DRAFT_HINT : "仅生成预览，原文保留。") +
+                (state.settings.keepEvidence ? "报告保留短证据。" : "证据已关闭。")),
+            h("div", { style: S.row },
+              h("select", { style: { ...S.input, width: "auto" }, "aria-label": "体检严格度", value: mode,
+                onChange: (event) => changeInput(setModeOverride, event.target.value) },
                 h("option", { value: "conservative" }, "只硬错误"),
                 h("option", { value: "balanced" }, "标准"),
-                h("option", { value: "strict" }, "严格"),
-              ),
-              h("button", { style: S.primary, disabled: busy, onClick: () => checkNow() }, busy ? "检查中…" : "开始体检"),
-              h("button", { style: S.button, disabled: busy, onClick: () => checkNow(true) }, "整本体检"),
-            ),
-            h("div", { style: { ...S.row, marginTop: 6 } }, profilePicker()),
-            h("div", { style: { ...S.muted, marginTop: 5 } }, `目标 · ${activeProfile?.name ?? "未使用指纹（按地域/文体预设）"}`),
-            result ? h("div", { style: S.muted },
-              `本次依据 · ${result.profileId ? (profile?.name || result.profileId) + " · revision " + result.profileRevision : "仅地域与文体预设"}`,
+                h("option", { value: "strict" }, "严格")),
+              profilePicker()),
+            h("div", { className: "np-actions" },
+              h("button", { style: S.primary, disabled: busy || !hasInput, onClick: () => checkNow() },
+                icon("M9.5 17a7.5 7.5 0 1 0 0-15 7.5 7.5 0 0 0 0 15M15 15l6 6M6 9.5l2.5 2.5 4-4"), "开始体检"),
+              h("button", { style: S.button, disabled: busy || !hasInput, onClick: () => checkNow(true) }, "整本体检")),
+            result ? h("div", { style: { ...S.muted, marginTop: 8 } },
+              result.profileId ? "依据 · " + (profile?.name || result.profileId) + " · 版本 " + result.profileRevision : "未使用指纹 · 按地域与文体预设检查",
               result.coordinates?.basis !== "original" ? h("div", null, result.coordinates?.description) : null,
               result.settingsWarning ? h("div", { style: S.error }, result.settingsWarning) : null,
-            ) : null,
+              result.warnings?.length ? h("div", null, result.warnings.join("；")) : null) : null,
           ),
-          batchResult ? h("div", { style: { ...S.card, marginTop: 8 } },
-            h("div", { style: S.row },
+          !fileOnly && reviewText.trim() ? h("div", { style: { ...S.row, marginBottom: 8 } },
+            h("span", { style: S.muted }, "选区或全文"),
+            h("button", { style: S.quiet, disabled: busy, onClick: () => sendToComparison("reference") }, "作为定稿"),
+            h("button", { style: S.quiet, disabled: busy, onClick: () => sendToComparison("draft") }, "作为续写")) : null,
+          !result && !hasInput ? h("div", { style: { marginTop: 16 } },
+            h("div", { style: { fontWeight: 650, marginBottom: 6 } }, "写下一章之前"),
+            h("div", { style: { ...S.card, background: "var(--np-soft)", borderColor: "transparent" } },
+              h("div", null, activeProfile ? "把这本书的引号、停顿和对话习惯整理成简报，给 AI 续写时参考。"
+                : "可以直接使用文体预设，也可以从自己的旧章节学习标点习惯。"),
+              h("div", { style: { ...S.row, marginTop: 8 } },
+                h("button", { style: S.button, onClick: () => switchTab("profile") },
+                  icon("M6 3h9l4 4v14H5V3h1M14 3v5h5M9 12h6M9 16h5"), "查看写前简报"),
+                h("button", { style: S.quiet, onClick: () => switchTab("corpus") }, "导入旧章节")))) : null,
+          batchResult && !chapterReview ? h("div", { style: { ...S.card, marginTop: 8 } },
+            h("div", { ref: resultBox, style: S.row },
               h("div", { style: { fontWeight: 600, flex: 1 } }, `整本体检：${batchResult.chapterCount} 章`),
               h("span", { style: S.chip() }, `${batchResult.totalIssues} 条`),
             ),
-            h("div", { style: S.muted }, `各章报告共列出 ${batchResult.listed} 条，未列出 ${batchResult.omitted} 条。请粘贴单章正文复查和应用。`),
+            h("div", { style: S.muted }, `各章报告共列出 ${batchResult.listed} 条，未列出 ${batchResult.omitted} 条。复核时载入本章，不改原稿。`),
             h("label", { style: S.row },
               h("input", { type: "checkbox", checked: onlyProblems, onChange: (event) => { setOnlyProblems(event.target.checked); setBatchPage(0); } }),
               "仅看有问题的章节"),
@@ -653,72 +1130,86 @@ window.__ModuleLoader__.load({
               h("span", { style: S.muted }, chapters.length ? `${first + 1}–${Math.min(first + pageSize, chapters.length)} / ${chapters.length} 章` : "无匹配章节"),
               h("button", { style: S.button, disabled: first + pageSize >= chapters.length, onClick: () => setBatchPage(batchPage + 1) }, "下一页"),
             ),
-            chapters.slice(first, first + pageSize).map((chapter) => h("div", { key: chapter.index, style: { ...S.row, marginTop: 3 } },
-              h("span", { style: { ...S.muted, flex: 1 } }, `${chapter.index + 1}. ${chapter.title}`),
+            chapters.slice(first, first + pageSize).map((chapter) => h("div", { key: chapter.index,
+              style: { ...S.row, marginTop: 6, paddingTop: 7, borderTop: line } },
+              h("strong", { style: { width: "100%" } }, `${chapter.index + 1}. ${chapter.title}`,
+                reviews.current.has(chapter.reportId) ? h("span", { style: S.muted }, " · 已看") : null),
               h("span", { style: S.chip(chapter.summary.errors ? "error" : "muted") }, `错误 ${chapter.summary.errors}`),
               h("span", { style: S.chip(chapter.summary.warnings ? "warning" : "muted") }, `警告 ${chapter.summary.warnings}`),
               h("span", { style: S.chip() }, `提示 ${chapter.summary.infos}`),
+              !checkFile ? h("button", { style: S.quiet, onClick: () => locate(chapter) }, "定位本章") : null,
+              h("button", { style: { ...S.button, marginLeft: "auto" }, disabled: busy,
+                onClick: () => openChapter(chapter) }, "复核本章"),
               chapter.truncated ? h("span", { style: S.muted }, `未列出 ${chapter.omitted} 条`) : null,
             )),
           ) : null,
-          report ? h("div", { style: { ...S.card, marginTop: 8 } },
+          report ? h("div", { ref: resultBox, style: { ...S.card, marginTop: 8 } },
             h("div", { style: S.row },
-              h("span", { style: S.chip("error") }, `错误 ${report.summary.errors}`),
-              h("span", { style: S.chip("warning") }, `警告 ${report.summary.warnings}`),
+              h("span", { style: S.chip(report.summary.errors ? "error" : "muted") }, `错误 ${report.summary.errors}`),
+              h("span", { style: S.chip(report.summary.warnings ? "warning" : "muted") }, `警告 ${report.summary.warnings}`),
               h("span", { style: S.chip() }, `提示 ${report.summary.infos}`),
               h("span", { style: { ...S.muted, marginLeft: "auto" } },
                 `列出 ${report.listed} / ${report.summary.total} 条` + (report.truncated ? `，已截断 ${report.omitted} 条` : "")),
             ),
-            h("div", { style: { ...S.row, marginTop: 6 } },
-              LAYERS.map(([value, label]) => h("button", { key: value || "all", style: S.tab(filter === value), onClick: () => setFilter(value) }, label)),
-            ),
-            h("div", { style: { ...S.row, marginTop: 6 } },
-              h("button", { style: S.primary, disabled: busy || !checkText.trim() || !selectedIssues.length, onClick: () => applySelected(false) }, `应用选中（${selectedIssues.length}）`),
-              h("button", { style: S.button, disabled: busy || !checkText.trim(), onClick: () => applySelected(true) }, "自动修硬错误"),
-              h("button", { style: S.button, disabled: busy, onClick: exportReportNow }, "导出报告"),
-            ),
-            !checkText.trim() ? h("div", { style: { ...S.muted, marginTop: 5 } }, "路径体检只报告。要应用修改，请粘贴正文后重新体检。") : null,
+            h("div", { style: { ...S.row, gap: 2, marginTop: 6 } },
+              [...LAYERS, ...(ignored.length ? [["ignored", "已忽略 " + ignored.length]] : [])].map(([value, label]) =>
+                h("button", { key: value || "all", style: S.tab(filter === value), "aria-pressed": filter === value,
+                  onClick: () => setFilter(value) }, label)),
+              h("button", { style: { ...S.quiet, marginLeft: "auto" }, disabled: busy, onClick: exportReportNow }, "导出报告")),
+            report.summary.total === 0 ? h("div", { style: S.notice }, "未发现需要提示的标点问题。") : null,
           ) : null,
-          fixedText ? h("div", { style: { ...S.card, marginTop: 8, background: "#eef7f2" } },
+          fixedText ? h("div", { ref: previewBox, style: { ...S.card, background: "var(--np-soft)" } },
             h("div", { style: S.row },
-              h("div", { style: { fontWeight: 600, flex: 1 } }, "应用结果"),
-              h("span", { style: S.chip(appliedInfo?.invariant?.ok ? "ok" : "error") }, appliedInfo?.invariant?.ok ? "仅标点变更 ✓" : "校验失败"),
-            ),
-            h("textarea", { style: { ...S.textarea, minHeight: 150, marginTop: 6 }, readOnly: true, value: fixedText }),
+              h("div", { style: { fontWeight: 650, flex: 1 } }, "修改预览"),
+              h("span", { style: S.chip(appliedInfo.invariant?.ok ? "ok" : "error") },
+                !appliedInfo.invariant?.ok ? "校验失败" : appliedInfo.appliedCount ? "仅标点变更" : "已恢复原文")),
+            h("textarea", { style: { ...S.textarea, marginTop: 6 }, readOnly: true, "aria-label": "修改预览", value: fixedText }),
             h("div", { style: { ...S.row, marginTop: 6 } },
-              h("button", { style: S.primary, onClick: copyFixed }, "复制结果"),
-              h("button", { style: S.button, onClick: () => { setFixedText(""); setAppliedInfo(null); } }, "关闭"),
-            ),
+              h("button", { style: S.primary, disabled: busy || !appliedInfo.appliedCount || !appliedInfo.invariant?.ok, onClick: copyPreview }, "复制结果"),
+              h("button", { style: S.button, disabled: busy, onClick: invalidatePreview }, "关闭")),
             h("div", { style: { ...S.muted, marginTop: 4 } },
               `已改 ${appliedInfo.applied.length} 处，已应用 ${appliedInfo.appliedCount} 条建议，另有 ${appliedInfo.notApplied} 条未应用。不写书稿文件。`),
             appliedInfo.truncated ? h("div", { style: S.error }, `其中 ${appliedInfo.omitted} 条未列出，请分段重新体检。`) : null,
+            renderChanges(),
           ) : null,
-          filteredIssues.length ? h("div", { style: { marginTop: 8 } }, filteredIssues.map(renderIssue)) : (report ? h("div", { style: S.muted }, "当前筛选下没有建议。") : null),
+          filteredIssues.length ? filteredIssues.map(renderIssue) : report?.summary.total ?
+            h("div", { style: S.muted }, "当前筛选下没有建议。") : null,
+          report && !fileOnly && issues.some((i) => i.edits?.length) ? h("div", { className: "np-tools" },
+            chapterReview ? h("button", { style: S.quiet, disabled: busy, onClick: backToBook }, "返回章节列表") : null,
+            hiddenCount ? h("div", { style: S.muted }, `含当前筛选外的 ${hiddenCount} 条勾选`) : null,
+            h("div", { style: S.row },
+              h("button", { style: { ...S.primary, flex: 1 }, disabled: busy || !selectedIssues.length, onClick: () => applySelected(false) },
+                `预览选中（${selectedIssues.length}）`),
+              h("button", { style: S.button, disabled: busy || !issues.some(canAutoFix), onClick: () => applySelected(true) }, "自动修硬错误"),
+              selectedIssues.length ? h("button", { style: S.quiet, disabled: busy, onClick: () => {
+                invalidatePreview(); setSelectedIssues([]);
+              } }, "清空勾选") : null)) : null,
         );
       }
 
       function renderLearn() {
         const locked = profileDetail?.overrides?.lockedRuleIds ?? [];
         return h("div", null,
+          h("div", { style: { ...S.row, marginBottom: 8 } }, profilePicker()),
           h("div", { style: S.card },
-            h("div", { style: { fontWeight: 600 } }, "反馈记录"),
+            h("div", { style: { fontWeight: 600 } }, "工作区反馈"),
             h("div", { style: S.muted }, "采纳/忽略只记录，不自动改指纹；只有“锁定”会改覆盖，且可解锁。"),
             (state?.feedback ?? []).slice(0, 20).map((event, index) => h("div", { key: index, style: { ...S.muted, marginTop: 4 } },
-              `${time(event.ts)} · ${event.action} · ${event.ruleId || event.issueId || "—"}`)),
+              `${time(event.ts)} · ${({ ignore: "忽略", lock: "锁定", unlock: "解锁", accept: "采纳" })[event.action] ?? event.action} · ${event.ruleId || event.issueId || "—"}`)),
             !state?.feedback?.length ? h("div", { style: S.muted }, "还没有反馈。") : null,
           ),
           h("div", { style: { ...S.card, marginTop: 8 } },
             h("div", { style: { fontWeight: 600 } }, "已锁定规则"),
             locked.length ? locked.map((ruleId) => h("div", { key: ruleId, style: { ...S.row, marginTop: 4 } },
               h("span", { style: S.chip() }, ruleId),
-              h("button", { style: S.button, onClick: () => unlockRule(ruleId) }, "解锁"),
+              h("button", { style: S.button, disabled: busy, onClick: () => unlockRule(ruleId) }, "解锁"),
             )) : h("div", { style: S.muted }, "没有锁定规则。"),
           ),
           h("div", { style: { ...S.card, marginTop: 8 } },
             h("div", { style: { fontWeight: 600, marginBottom: 4 } }, `指纹版本（${versions.length}）`),
             versions.length ? versions.slice(0, 10).map((revision) => h("div", { key: revision, style: { ...S.row, marginTop: 3 } },
               h("span", { style: S.muted }, `revision ${revision}`),
-              h("button", { style: S.button, onClick: () => restore(revision) }, "回滚"),
+              h("button", { style: S.button, disabled: busy, onClick: () => restore(revision) }, "回滚"),
             )) : h("div", { style: S.muted }, "还没有历史版本；锁定/回滚后会生成快照。"),
           ),
         );
@@ -755,12 +1246,12 @@ window.__ModuleLoader__.load({
           h("div", { style: S.card },
             h("div", { style: { fontWeight: 600, marginBottom: 6 } }, "地域 × 文体"),
             h("div", { style: S.row },
-              h("select", { style: { ...S.input, flex: 1 }, value: draft.region, onChange: (event) => update({ region: event.target.value }) },
+              h("select", { style: { ...S.input, flex: 1 }, "aria-label": "地域", value: draft.region, onChange: (event) => update({ region: event.target.value }) },
                 h("option", { value: "mainland" }, "大陆简体"),
                 h("option", { value: "taiwan" }, "台湾繁体"),
                 h("option", { value: "hongkong" }, "香港繁体"),
               ),
-              h("select", { style: { ...S.input, flex: 1 }, value: draft.register, onChange: (event) => update({ register: event.target.value }) },
+              h("select", { style: { ...S.input, flex: 1 }, "aria-label": "文体", value: draft.register, onChange: (event) => update({ register: event.target.value }) },
                 h("option", { value: "publishing" }, "出版/严肃"),
                 h("option", { value: "webnovel" }, "网文/类型"),
                 h("option", { value: "lightnovel" }, "轻小说"),
@@ -806,44 +1297,59 @@ window.__ModuleLoader__.load({
             h("div", { style: { ...S.muted, marginTop: 6 } }, "旧索引可能把段落误当成章名。可预览并将全部来源的章名替换为序号，保留统计。"),
             h("button", { style: { ...S.button, marginTop: 6 }, onClick: cleanIndex, disabled: busy }, "预览并清理章节索引中的标题"),
           ),
-          h("div", { style: { ...S.row, marginTop: 8 } },
+          h("div", { className: "np-tools", style: S.row },
             h("button", { style: S.primary, onClick: saveSettings, disabled: busy },
               state.settings.recoveryRequired ? "确认恢复并保存设置" : "保存设置"),
-            h("button", { style: S.button, onClick: () => setChanges({ values: {}, expected: {} }) }, "还原"),
+            h("button", { style: S.button, disabled: busy, onClick: () => setChanges({ values: {}, expected: {} }) }, "还原"),
           ),
         );
       }
 
-      if (!remote) {
-        return h("div", { style: S.page },
-          h("h2", { style: S.title }, "标点"),
-          h("div", { style: S.error }, "面板未连接：remote.punctuationPanel 未注册。请在插件管理器停用/启用本插件，或重开会话。"),
-        );
+      const css = h("style", null, panelCss);
+      if (!remote || !state) {
+        return h("div", { className: "np-panel", style: S.page }, css,
+          h("div", { style: S.header }, mark(24), h("h2", { style: S.title }, "标点")),
+          !remote ? h("div", { style: S.error, role: "alert" }, "面板尚未连接。请在插件管理器重新启用标点，或重开会话。")
+          : error ? h("div", { style: S.error, role: "alert" }, error,
+            h("button", { style: { ...S.button, marginLeft: 8 }, disabled: busy, onClick: refresh }, "重试"))
+          : h("div", { style: S.notice, role: "status" }, "加载标点面板…"));
       }
 
-      if (!state) {
-        return h("div", { style: S.page }, h("div", { style: S.muted }, busy ? "加载标点面板…" : "没有数据。"));
+      function moveTab(event, index) {
+        const count = TABS.length;
+        const next = { ArrowLeft: (index + count - 1) % count, ArrowRight: (index + 1) % count,
+          Home: 0, End: count - 1 }[event.key];
+        if (next == null) return;
+        event.preventDefault();
+        event.stopPropagation();
+        event.currentTarget.parentNode.children[next].focus();
+        switchTab(TABS[next][0]);
       }
 
-      return h("div", { style: S.page },
+      return h("div", { className: "np-panel", style: S.page }, css,
         h("div", { style: S.header },
-          h("h2", { style: S.title }, "标点"),
-          h("span", { style: S.chip() }, VERSION),
-          h("span", { style: { ...S.muted, marginLeft: "auto" } }, activeProfile ? activeProfile.name : "预设模式"),
-        ),
-        h("div", { style: S.sub }, "从真实语料学标点指纹；写前 brief，写后只改标点、不改字词。"),
-        h("div", { style: { ...S.row, marginBottom: 8 } },
-          TABS.map(([id, label]) => h("button", { key: id, style: S.tab(tab === id), onClick: () => setTab(id) }, label)),
-          h("button", { style: { ...S.button, marginLeft: "auto" }, onClick: () => refresh() }, "刷新"),
-        ),
-        state.settings.recoveryRequired ? h("div", { style: S.error }, "设置文件损坏或缺失，已暂停保存证据。请在设置页核对后确认恢复。") : null,
-        error ? h("div", { style: S.error }, error) : null,
-        notice ? h("div", { style: S.notice }, notice) : null,
-        tab === "corpus" ? renderCorpus() : null,
-        tab === "profile" ? renderProfile() : null,
-        tab === "check" ? renderCheck() : null,
-        tab === "learn" ? renderLearn() : null,
-        tab === "settings" ? renderSettings() : null,
+          mark(24), h("h2", { style: S.title, title: "标点 " + VERSION }, "标点"),
+          h("span", { style: { ...S.muted, marginLeft: "auto", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" },
+            title: tab === "contrast" ? sample?.name : activeProfile?.name },
+            tab === "contrast" ? sample?.name || "本次定稿" : activeProfile?.name || "地域与文体预设"),
+          h("button", { style: { ...S.quiet, flexShrink: 0 }, title: "刷新", disabled: busy, onClick: refresh },
+            icon("M21 11a9 9 0 1 0-2.5 7M21 4v7h-7"), "刷新")),
+        h("div", { role: "tablist", "aria-label": "标点工具", style: {
+          display: "grid", gridTemplateColumns: `repeat(${TABS.length},minmax(0,1fr))`, padding: "0 10px", borderBottom: line,
+        } }, TABS.map(([id, label], index) => h("button", { key: id, role: "tab", tabIndex: tab === id ? 0 : -1,
+          "aria-selected": tab === id, onClick: () => switchTab(id), onKeyDown: (event) => moveTab(event, index) }, label))),
+        h("div", { className: "np-log" },
+          state.settings.recoveryRequired ? h("div", { style: S.error }, "设置文件损坏或缺失，已暂停保存证据。请在设置页核对后确认恢复。") : null,
+          error ? h("div", { style: S.error, role: "alert" }, error) :
+          notice || busy ? h("div", { style: S.notice, role: "status" }, busy ? "处理中…" : notice) : null),
+        h("div", { className: "np-scroll", ref: scroll, role: "tabpanel", "aria-label": TABS.find(([id]) => id === tab)[1] },
+          h("div", { key: tab },
+            tab === "corpus" ? renderCorpus() : null,
+            tab === "profile" ? renderProfile() : null,
+            tab === "contrast" ? renderContrast() : null,
+            tab === "check" ? renderCheck() : null,
+            tab === "learn" ? renderLearn() : null,
+            tab === "settings" ? h("fieldset", { disabled: busy, style: { minWidth: 0, padding: 0, border: "none", margin: 0 } }, renderSettings()) : null)),
       );
     }
 
@@ -851,15 +1357,20 @@ window.__ModuleLoader__.load({
     const TAB_KIND = "novel-punctuation";
 
     function OpenButton({ open }) {
-      return h("button", {
-        type: "button", onClick: open, title: "打开标点面板",
-        style: {
-          border: "1px solid var(--dsw-alias-border-l1,#e8e7e0)",
-          background: "var(--dsw-alias-bg-l1,#fff)",
-          color: "var(--dsw-alias-label-primary,#292f2b)",
-          borderRadius: 8, padding: "3px 9px", cursor: "pointer", fontSize: 12,
-        },
-      }, "标点");
+      const [failed, setFailed] = React.useState(false);
+      async function launch() {
+        try { await open(); setFailed(false); }
+        catch (error) { setFailed(true); console.error("[novel-punctuation] openTab", error); }
+      }
+      return h(React.Fragment, null,
+        h("style", null, ".np-open:hover{box-shadow:inset 0 0 0 40px #719d8e25}.np-open:focus-visible{outline:2px solid #329a80;outline-offset:2px}"),
+        h("button", {
+          className: "np-open", onClick: launch, "aria-label": failed ? "重新打开标点面板" : "打开标点面板",
+          title: failed ? "无法打开标点面板，点击重试" : "打开标点面板",
+          style: { ...button, flexShrink: 0, minHeight: 30, padding: "4px 8px", cursor: "pointer", whiteSpace: "nowrap",
+            border: "1px solid var(--dsw-alias-border-l1,#d7e3dd)", background: "var(--dsw-alias-bg-l1,#fff)",
+            WebkitAppRegion: "no-drag", color: "var(--dsw-alias-label-primary,#202c2b)" },
+        }, mark(18), failed ? "标点 · 重试" : "标点"));
     }
 
     return {
@@ -885,7 +1396,7 @@ window.__ModuleLoader__.load({
             { name: "sidebar.right.pane.tab", key: TAB_ID, inject: (sessionId) => ({ sessionId, remote }) }, Panel)), "novel-punctuation: tab body");
           scoped.effect(() => scoped.slots.inject("conversation.session.header.utilities", () => scoped.slots.register(
             { name: "conversation.session.header.utilities", id: "dsh-novel-punctuation-open", order: 39,
-              inject: () => ({ open: () => { try { right.openTab(TAB_KIND); } catch (error) { console.error("[novel-punctuation] openTab", error); } } }) }, OpenButton)), "novel-punctuation: header button");
+              inject: () => ({ open: () => right.openTab(TAB_KIND) }) }, OpenButton)), "novel-punctuation: header button");
         });
         ctx.effect(() => () => { try { seat?.(); } catch { /* gone */ } });
       },

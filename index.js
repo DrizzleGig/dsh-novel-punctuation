@@ -111,12 +111,17 @@ const tools = [
   },
   {
     name: "punctuation_profile",
-    description: "标点指纹：list/get/build/compare/delete/export/import。build 从已导入语料聚合统计；导出只含统计与规则，不含原文。",
+    description: "标点指纹管理。samples 列出已授权学习的标点样本和简报。compareDraft 对比定稿与续写的标点频率，不改正文。",
     parameters: {
       type: "object",
       properties: {
         dir: dirParam,
-        action: { type: "string", enum: ["list", "get", "build", "compare", "delete", "export", "import"], default: "list" },
+        action: { type: "string", enum: ["list", "get", "build", "compare", "delete", "export", "import", "samples", "compareDraft"], default: "list" },
+        id: { type: "string", description: "compareDraft 的样本 ID，省略时须提供 reference。" },
+        revision: { type: "integer", description: "所选样本版本。" },
+        reference: { type: "string", description: "用于本次对照的人工定稿。" },
+        text: { type: "string", description: "待对照的续写稿。角色对白和心理描写须由作者标明范围。" },
+        kind: { type: "string", enum: ["book", "dialogue", "narration", "thought", "role"] },
         profileId: { type: "string" },
         sourceIds: { type: "array", items: { type: "string" } },
         name: { type: "string" },
@@ -131,6 +136,8 @@ const tools = [
     execute: guarded(async (args, exec) => {
       const dir = await requireDir(args, exec);
       const service = await serviceFor(dir, exec);
+      if (args.action === "samples") return service.listSamples();
+      if (args.action === "compareDraft") return service.compareDraft(args);
       if (args.action === "build") {
         return service.buildProfile({ sourceIds: args.sourceIds, name: args.name });
       }
